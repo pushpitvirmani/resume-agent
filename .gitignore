@@ -8,3 +8,5 @@ server/.env
 *.db-journal
 .DS_Store
 Thumbs.db
+.mcp.json
+.agents/mcp_config.json
