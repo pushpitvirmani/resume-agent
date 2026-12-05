@@ -8,7 +8,10 @@ import {
   X,
   User,
   ChevronRight,
-  Layers
+  Layers,
+  ArrowRight,
+  ArrowLeft,
+  Briefcase
 } from 'lucide-react';
 import { api } from '../services/api';
 import { ResumeProfile, ProfileItem } from '../types';
@@ -19,11 +22,17 @@ import { ProfileModal } from './ProfileModal';
 interface MasterResumeEditorProps {
   activeProfileId?: string;
   onProfileChange?: (id: string) => void;
+  onNextStep?: () => void;
+  onBackStep?: () => void;
+  selectedJobLabel?: string | null;
 }
 
 export const MasterResumeEditor: React.FC<MasterResumeEditorProps> = ({
   activeProfileId: controlledProfileId,
   onProfileChange,
+  onNextStep,
+  onBackStep,
+  selectedJobLabel,
 }) => {
   // Profiles state
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
@@ -47,7 +56,7 @@ export const MasterResumeEditor: React.FC<MasterResumeEditorProps> = ({
       const list = await api.getProfiles();
       setProfiles(list);
       const defaultProf = list.find((p) => p.isDefault) || list[0];
-      if (defaultProf && activeProfileId === 'default') {
+      if (defaultProf && !list.some((p) => p.id === activeProfileId)) {
         setActiveProfileId(defaultProf.id);
       }
     } catch (err) {
@@ -146,12 +155,12 @@ export const MasterResumeEditor: React.FC<MasterResumeEditorProps> = ({
     <div className="max-w-5xl mx-auto space-y-6 pb-20">
       {/* Multi-Profile Selector Banner (Curator Card) */}
       <div className="bg-white border border-[#e2e8f0] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-curator-card text-[#0f172a]">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-indigo-50 text-[#4f46e5] border border-indigo-200">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="p-2.5 rounded-lg bg-indigo-50 text-[#4f46e5] border border-indigo-200 shrink-0">
             <User className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#64748b]">
                 Active Profile Master Resume
               </span>
@@ -160,8 +169,14 @@ export const MasterResumeEditor: React.FC<MasterResumeEditorProps> = ({
                   Default (Pushpit Virmani)
                 </span>
               )}
+              {selectedJobLabel && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-[#4f46e5] border border-indigo-200 text-[10px] font-mono font-semibold max-w-xs truncate">
+                  <Briefcase className="w-3 h-3 shrink-0" />
+                  <span className="truncate">Target Job: {selectedJobLabel}</span>
+                </span>
+              )}
             </div>
-            <h2 className="font-display text-base font-bold text-[#0f172a]">
+            <h2 className="font-display text-base font-bold text-[#0f172a] truncate">
               {activeProfile ? activeProfile.name : 'Pushpit Virmani'}
             </h2>
             <p className="text-xs text-[#64748b]">
@@ -170,15 +185,38 @@ export const MasterResumeEditor: React.FC<MasterResumeEditorProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowProfileModal(true)}
-          className="curator-btn-secondary px-3.5 py-2 text-xs font-semibold gap-2 shadow-sm group"
-        >
-          <Layers className="w-4 h-4 text-[#4f46e5]" />
-          <span>Switch or Create Profile</span>
-          <ChevronRight className="w-3.5 h-3.5 text-[#94a3b8] group-hover:translate-x-0.5 transition-transform" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onBackStep && (
+            <button
+              type="button"
+              onClick={onBackStep}
+              className="curator-btn-ghost px-3 py-2 text-xs font-medium gap-1.5"
+              title="Back to Step 1: LinkedIn Jobs"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowProfileModal(true)}
+            className="curator-btn-secondary px-3.5 py-2 text-xs font-semibold gap-2 shadow-sm group"
+          >
+            <Layers className="w-4 h-4 text-[#4f46e5]" />
+            <span>Switch or Create Profile</span>
+            <ChevronRight className="w-3.5 h-3.5 text-[#94a3b8] group-hover:translate-x-0.5 transition-transform" />
+          </button>
+          {onNextStep && (
+            <button
+              type="button"
+              onClick={onNextStep}
+              className="curator-btn-primary px-4 py-2 text-xs font-semibold gap-1.5"
+            >
+              <span>Next: Tailor & Review</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Upload Dropzone Header */}
@@ -196,7 +234,7 @@ export const MasterResumeEditor: React.FC<MasterResumeEditorProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleResetSeed}
@@ -214,6 +252,16 @@ export const MasterResumeEditor: React.FC<MasterResumeEditorProps> = ({
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             <span>{saving ? 'Saving...' : 'Save Master Resume'}</span>
           </button>
+          {onNextStep && (
+            <button
+              type="button"
+              onClick={onNextStep}
+              className="curator-btn-primary px-3.5 py-1.5 text-xs font-semibold gap-1.5"
+            >
+              <span>Next: Tailor & Review</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
