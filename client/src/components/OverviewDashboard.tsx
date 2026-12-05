@@ -14,14 +14,13 @@ import {
   Download,
   Layers,
   FileText,
-  Printer,
   UserCheck
 } from 'lucide-react';
 import { api } from '../services/api';
 import { JobItem, ResumeProfile, AppSettings, ScraperStatus, ProfileItem } from '../types';
 
 interface OverviewDashboardProps {
-  onNavigate: (tab: any, jobId?: string) => void;
+  onNavigate: (tab: any, jobId?: string, profileId?: string) => void;
 }
 
 export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate }) => {
@@ -127,7 +126,11 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
 
   const handleScrapeNow = async () => {
     try {
-      const res = await api.triggerScraper();
+      const res = await api.triggerScraper({
+        keywords: settings?.keywords || undefined,
+        location: settings?.location || undefined,
+        datePreset: 'past_24h',
+      });
       if (res?.status) {
         setScraperStatus(res.status);
       }
@@ -141,64 +144,72 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
   if (loading) {
     return (
       <div className="flex items-center justify-center h-96">
-        <Loader2 className="w-8 h-8 text-indigo-400 animate-spin" />
+        <Loader2 className="w-8 h-8 text-[#4f46e5] animate-spin" />
       </div>
     );
   }
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      {/* Welcome Banner */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-indigo-950/60 via-slate-900/60 to-purple-950/40 border border-indigo-500/20 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      {/* Curator Studio Editorial Banner */}
+      <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 text-xs font-semibold mb-2">
-            <Sparkles className="w-3 h-3" />
-            <span>Product Management Suite</span>
+          <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-[#4f46e5] text-xs font-mono font-semibold mb-2">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Curator Studio Workstation</span>
           </div>
-          <h2 className="text-xl font-bold text-white tracking-tight">
+          <h2 className="font-display text-2xl font-bold text-[#0f172a] tracking-tight">
             Welcome back, {resume?.name || 'Pushpit'}
           </h2>
-          <p className="text-xs text-slate-300 mt-1 max-w-xl">
+          <p className="text-sm text-[#475569] mt-1 max-w-xl">
             Targeting high-impact PM roles across FAANG & top AI startups. Automated daily scraper is configured for up to{' '}
-            <strong>{settings?.maxScrapeJobs || 25} postings</strong>.
+            <strong className="text-[#0f172a]">{settings?.maxScrapeJobs || 25} postings</strong>.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={() => onNavigate('jobs')}
+            className="curator-btn-primary px-4 py-2 text-xs font-semibold gap-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Start Guided 4-Step Journey</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
           <button
             onClick={handleScrapeNow}
             disabled={isScraping}
-            className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-lg shadow-indigo-600/30 transition-all disabled:opacity-50"
+            className="curator-btn-secondary px-3.5 py-2 text-xs font-semibold gap-1.5 disabled:opacity-50"
           >
-            {isScraping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-white" />}
+            {isScraping ? <Loader2 className="w-4 h-4 animate-spin text-[#4f46e5]" /> : <Play className="w-3.5 h-3.5 text-[#4f46e5] fill-[#4f46e5]" />}
             <span>{isScraping ? 'Scraping Jobs...' : 'Scrape Now'}</span>
           </button>
           <button
             onClick={() => onNavigate('resume')}
-            className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-colors"
+            className="curator-btn-secondary px-3.5 py-2 text-xs gap-1.5"
           >
             <span>Edit Resume</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5 text-[#64748b]" />
           </button>
         </div>
       </div>
 
       {/* Live Scraper Status Banner */}
       {scraperStatus && (scraperStatus.isRunning || scraperStatus.error || scraperStatus.lastResult) && (
-        <div className={`p-4 rounded-xl border flex items-center justify-between text-xs transition-all ${
+        <div className={`p-4 rounded-lg border flex items-center justify-between text-xs transition-all ${
           scraperStatus.isRunning
-            ? 'bg-indigo-950/40 border-indigo-500/40 text-indigo-200'
+            ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
             : scraperStatus.error
-            ? 'bg-rose-950/40 border-rose-500/40 text-rose-200'
-            : 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+            ? 'bg-rose-50 border-rose-200 text-rose-900'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-900'
         }`}>
           <div className="flex items-center space-x-2.5">
             {scraperStatus.isRunning ? (
-              <Loader2 className="w-4 h-4 text-indigo-400 animate-spin shrink-0" />
+              <Loader2 className="w-4 h-4 text-[#4f46e5] animate-spin shrink-0" />
             ) : scraperStatus.error ? (
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-[#ef4444] shrink-0" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#10b981] shrink-0" />
             )}
             <div>
               <p className="font-semibold">{scraperStatus.progress}</p>
@@ -210,69 +221,79 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
             </div>
           </div>
           {scraperStatus.isRunning && (
-            <div className="shrink-0 font-mono text-[11px] bg-indigo-500/20 px-2 py-1 rounded">
+            <div className="shrink-0 font-mono text-[11px] bg-indigo-100 text-[#4f46e5] px-2.5 py-1 rounded-md border border-indigo-200">
               {scraperStatus.currentCount} / {scraperStatus.maxJobs}
             </div>
           )}
         </div>
       )}
 
-      {/* 4 Metric Cards */}
+      {/* 4 Metric Cards (Curator Level 1 Cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-1">
-          <div className="flex items-center justify-between text-slate-400">
+        <div className="p-5 rounded-lg bg-white border border-[#e2e8f0] shadow-curator-card space-y-1">
+          <div className="flex items-center justify-between text-[#64748b]">
             <span className="text-xs font-medium">Discovered Jobs</span>
-            <Briefcase className="w-4 h-4 text-indigo-400" />
+            <div className="p-1.5 rounded-md bg-indigo-50 text-[#4f46e5]">
+              <Briefcase className="w-4 h-4" />
+            </div>
           </div>
-          <p className="text-2xl font-bold text-slate-100">{jobs.length}</p>
-          <p className="text-[11px] text-emerald-400 font-medium">Auto-filter: PM Domain</p>
+          <p className="font-display text-3xl font-bold text-[#0f172a]">{jobs.length}</p>
+          <p className="text-xs font-mono font-medium text-[#10b981]">Auto-filter: PM Domain</p>
         </div>
 
-        <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-1">
-          <div className="flex items-center justify-between text-slate-400">
+        <div className="p-5 rounded-lg bg-white border border-[#e2e8f0] shadow-curator-card space-y-1">
+          <div className="flex items-center justify-between text-[#64748b]">
             <span className="text-xs font-medium">Resumes Tailored</span>
-            <FileCheck2 className="w-4 h-4 text-emerald-400" />
+            <div className="p-1.5 rounded-md bg-emerald-50 text-[#10b981]">
+              <FileCheck2 className="w-4 h-4" />
+            </div>
           </div>
-          <p className="text-2xl font-bold text-slate-100">{tailoredResumes.length}</p>
-          <p className="text-[11px] text-emerald-400 font-medium">
+          <p className="font-display text-3xl font-bold text-[#0f172a]">{tailoredResumes.length}</p>
+          <p className="text-xs font-mono font-medium text-[#10b981]">
             {tailoredResumes.length > 0 ? `${tailoredResumes.length} Ready for Download` : 'Ready in Tailor Studio'}
           </p>
         </div>
 
-        <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-1">
-          <div className="flex items-center justify-between text-slate-400">
+        <div className="p-5 rounded-lg bg-white border border-[#e2e8f0] shadow-curator-card space-y-1">
+          <div className="flex items-center justify-between text-[#64748b]">
             <span className="text-xs font-medium">Target ATS Score</span>
-            <TrendingUp className="w-4 h-4 text-purple-400" />
+            <div className="p-1.5 rounded-md bg-purple-50 text-[#8b5cf6]">
+              <TrendingUp className="w-4 h-4" />
+            </div>
           </div>
-          <p className="text-2xl font-bold text-slate-100">92%</p>
-          <p className="text-[11px] text-purple-400 font-medium">FAANG / AI Benchmark</p>
+          <p className="font-display text-3xl font-bold text-[#0f172a]">92%</p>
+          <p className="text-xs font-mono font-medium text-[#8b5cf6]">FAANG / AI Benchmark</p>
         </div>
 
-        <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-1">
-          <div className="flex items-center justify-between text-slate-400">
+        <div className="p-5 rounded-lg bg-white border border-[#e2e8f0] shadow-curator-card space-y-1">
+          <div className="flex items-center justify-between text-[#64748b]">
             <span className="text-xs font-medium">Scraper Schedule</span>
-            <Clock className="w-4 h-4 text-amber-400" />
+            <div className="p-1.5 rounded-md bg-amber-50 text-[#f59e0b]">
+              <Clock className="w-4 h-4" />
+            </div>
           </div>
-          <p className="text-sm font-bold text-slate-100 truncate mt-1">Daily @ 9:00 AM</p>
-          <p className="text-[11px] text-slate-400 font-mono">Limit: {settings?.maxScrapeJobs || 25} jobs</p>
+          <p className="font-display text-lg font-bold text-[#0f172a] truncate mt-1">Daily @ 9:00 AM</p>
+          <p className="text-xs font-mono text-[#64748b]">Limit: {settings?.maxScrapeJobs || 25} jobs</p>
         </div>
       </div>
 
-      {/* Saved Resumes & Download Center: Only Master & Saved as New Resumes */}
-      <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+      {/* Saved Resumes & Download Center */}
+      <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#e2e8f0] pb-3">
           <div>
             <div className="flex items-center gap-2">
-              <Download className="w-4 h-4 text-indigo-400" />
-              <h3 className="text-sm font-bold text-white">Saved Resumes & Download Center</h3>
+              <div className="p-1.5 rounded bg-indigo-50 text-[#4f46e5]">
+                <Download className="w-4 h-4" />
+              </div>
+              <h3 className="font-display text-base font-bold text-[#0f172a]">Saved Resumes & Download Center</h3>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[#64748b] mt-0.5">
               1-click Word (.docx) and PDF downloads for your Master Resume and saved custom resumes.
             </p>
           </div>
           <button
             onClick={() => onNavigate('templates')}
-            className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1 self-start sm:self-auto"
+            className="text-xs text-[#4f46e5] hover:text-[#4338ca] font-semibold flex items-center gap-1 self-start sm:self-auto"
           >
             <span>Open Resume Studio</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -281,21 +302,21 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
 
         <div className="space-y-2.5">
           {/* 1. Master Baseline Resume */}
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/90 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-slate-700 transition-colors">
+          <div className="p-4 rounded-lg bg-[#faf8ff] border border-[#e2e8f0] flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-indigo-200 hover:bg-white transition-all shadow-sm">
             <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 shrink-0 mt-0.5">
+              <div className="p-2 rounded-lg bg-indigo-50 text-[#4f46e5] border border-indigo-200 shrink-0 mt-0.5">
                 <FileText className="w-4 h-4" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h4 className="text-xs font-bold text-slate-100">
+                  <h4 className="font-display text-sm font-bold text-[#0f172a]">
                     {resume?.name || 'Pushpit Virmani'} — Master Resume
                   </h4>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-950/80 text-indigo-300 border border-indigo-500/30 font-semibold">
+                  <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-[#4f46e5] border border-indigo-200">
                     Master Baseline
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-xs text-[#64748b] mt-0.5">
                   Default source resume with all baseline experiences, skills, and metrics
                 </p>
               </div>
@@ -305,7 +326,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
               <button
                 onClick={() => handleDownloadPdf({ type: 'master', name: resume?.name || 'Pushpit_Virmani' })}
                 disabled={downloadingPdfId === 'master'}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-semibold shadow-sm transition-all disabled:opacity-50"
+                className="curator-btn-primary px-3 py-1.5 text-xs font-mono disabled:opacity-50 gap-1.5"
                 title="Download ATS-compliant 1-page PDF (.pdf)"
               >
                 {downloadingPdfId === 'master' ? (
@@ -319,20 +340,20 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
               <button
                 onClick={() => handleDownloadDocx({ type: 'master', name: resume?.name || 'Pushpit_Virmani' })}
                 disabled={downloadingId === 'master'}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-all disabled:opacity-50"
+                className="curator-btn-secondary px-3 py-1.5 text-xs font-mono disabled:opacity-50 gap-1.5"
                 title="Download ATS-compliant Word document (.docx)"
               >
                 {downloadingId === 'master' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4f46e5]" />
                 ) : (
-                  <Download className="w-3.5 h-3.5 text-indigo-400" />
+                  <Download className="w-3.5 h-3.5 text-[#4f46e5]" />
                 )}
                 <span>Word (.docx)</span>
               </button>
 
               <button
-                onClick={() => onNavigate('templates')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition-all"
+                onClick={() => onNavigate('templates', undefined, 'default')}
+                className="curator-btn-secondary px-3 py-1.5 text-xs gap-1.5 text-[#475569]"
                 title="Open in Resume Studio to customize templates"
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -340,8 +361,8 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
               </button>
 
               <button
-                onClick={() => onNavigate('resume')}
-                className="px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 text-xs transition-colors"
+                onClick={() => onNavigate('resume', undefined, 'default')}
+                className="curator-btn-ghost px-2.5 py-1.5 text-xs"
                 title="Edit Master Profile"
               >
                 Edit
@@ -353,22 +374,22 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
           {profiles.filter((p) => !p.isDefault).map((prof) => (
             <div
               key={prof.id}
-              className="p-3.5 rounded-xl bg-slate-950 border border-purple-500/20 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-purple-500/40 transition-colors"
+              className="p-4 rounded-lg bg-[#faf8ff] border border-purple-100 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-purple-300 hover:bg-white transition-all shadow-sm"
             >
               <div className="flex items-start gap-3">
-                <div className="p-2 rounded-lg bg-purple-500/10 text-purple-400 border border-purple-500/20 shrink-0 mt-0.5">
+                <div className="p-2 rounded-lg bg-purple-50 text-[#8b5cf6] border border-purple-200 shrink-0 mt-0.5">
                   <UserCheck className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-bold text-slate-100">
+                    <h4 className="font-display text-sm font-bold text-[#0f172a]">
                       {prof.name}
                     </h4>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-950/80 text-purple-300 border border-purple-500/30 font-semibold">
+                    <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-[#8b5cf6] border border-purple-200">
                       Saved Resume
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-300 mt-0.5 font-medium">
+                  <p className="text-xs text-[#64748b] mt-0.5 font-medium">
                     {prof.description || 'Custom tailored resume'}
                   </p>
                 </div>
@@ -378,7 +399,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
                 <button
                   onClick={() => handleDownloadPdf({ type: 'profile', id: prof.id, name: prof.name })}
                   disabled={downloadingPdfId === prof.id}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-sm transition-all disabled:opacity-50"
+                  className="curator-btn-ai px-3 py-1.5 text-xs font-mono disabled:opacity-50 gap-1.5"
                   title="Download profile as 1-page PDF (.pdf)"
                 >
                   {downloadingPdfId === prof.id ? (
@@ -392,20 +413,20 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
                 <button
                   onClick={() => handleDownloadDocx({ type: 'profile', id: prof.id, name: prof.name })}
                   disabled={downloadingId === prof.id}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-all disabled:opacity-50"
+                  className="curator-btn-secondary px-3 py-1.5 text-xs font-mono disabled:opacity-50 gap-1.5"
                   title="Download profile as Word document (.docx)"
                 >
                   {downloadingId === prof.id ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-400" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8b5cf6]" />
                   ) : (
-                    <Download className="w-3.5 h-3.5 text-purple-400" />
+                    <Download className="w-3.5 h-3.5 text-[#8b5cf6]" />
                   )}
                   <span>Word (.docx)</span>
                 </button>
 
                 <button
-                  onClick={() => onNavigate('templates')}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium transition-all"
+                  onClick={() => onNavigate('templates', undefined, prof.id)}
+                  className="curator-btn-secondary px-3 py-1.5 text-xs gap-1.5 text-[#475569]"
                   title="Open in Resume Studio"
                 >
                   <Layers className="w-3.5 h-3.5" />
@@ -417,7 +438,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
 
           {/* Empty State when no custom saved resumes exist */}
           {profiles.filter((p) => !p.isDefault).length === 0 && (
-            <div className="p-4 rounded-xl bg-slate-950/40 border border-dashed border-slate-800 text-center text-xs text-slate-400">
+            <div className="p-4 rounded-lg bg-[#faf8ff] border border-dashed border-[#cbd5e1] text-center text-xs text-[#64748b]">
               Your Master Resume is ready for download above. Saved custom resumes will appear here with 1-click download options!
             </div>
           )}
@@ -425,20 +446,20 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
       </div>
 
       {/* Discovered Jobs List Preview */}
-      <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3">
+      <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-200">Recent Discovered Postings</h3>
+          <h3 className="font-display text-base font-bold text-[#0f172a]">Recent Discovered Postings</h3>
           <button
             onClick={() => onNavigate('jobs')}
-            className="text-xs text-indigo-400 hover:text-indigo-300 font-medium flex items-center space-x-1"
+            className="text-xs text-[#4f46e5] hover:text-[#4338ca] font-semibold flex items-center space-x-1"
           >
             <span>View All in Feed</span>
-            <ArrowRight className="w-3 h-3" />
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {jobs.length === 0 ? (
-          <div className="text-center py-8 text-slate-400 text-xs border border-dashed border-slate-800 rounded-lg">
+          <div className="text-center py-8 text-[#64748b] text-xs border border-dashed border-[#e2e8f0] rounded-lg">
             No jobs fetched yet. Click "Scrape Now" or visit the <strong>LinkedIn Jobs</strong> tab to run your first targeted scrape!
           </div>
         ) : (
@@ -446,11 +467,11 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
             {jobs.slice(0, 5).map((job) => (
               <div
                 key={job.id}
-                className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 flex items-center justify-between hover:border-slate-700 transition-colors"
+                className="p-3.5 rounded-lg bg-[#faf8ff] border border-[#e2e8f0] flex items-center justify-between hover:border-indigo-200 hover:bg-white transition-all shadow-sm"
               >
                 <div>
-                  <h4 className="text-xs font-semibold text-slate-100">{job.title}</h4>
-                  <p className="text-[11px] text-slate-400">
+                  <h4 className="font-display text-sm font-bold text-[#0f172a]">{job.title}</h4>
+                  <p className="text-xs text-[#64748b] mt-0.5">
                     {job.company} • {job.location}
                   </p>
                 </div>
@@ -459,13 +480,13 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({ onNavigate
                     href={job.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="p-1.5 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
+                    className="p-1.5 rounded-lg text-[#64748b] hover:text-[#0f172a] hover:bg-[#f1f5f9] transition-colors"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-4 h-4" />
                   </a>
                   <button
-                    onClick={() => onNavigate('tailor')}
-                    className="px-2.5 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-400 border border-indigo-500/30 text-[11px] font-medium"
+                    onClick={() => onNavigate('tailor', job.id)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-[#4f46e5] border border-indigo-200 text-xs font-semibold transition-colors"
                   >
                     Tailor Resume
                   </button>

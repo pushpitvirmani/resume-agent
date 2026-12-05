@@ -7,10 +7,10 @@ import { MasterResumeEditor } from './components/MasterResumeEditor';
 import { SettingsPanel } from './components/SettingsPanel';
 import { TailorStudio } from './components/TailorStudio';
 import { ResumeStudio } from './components/ResumeStudio';
-import { Sparkles, Layers, ArrowRight } from 'lucide-react';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeProfileId, setActiveProfileId] = useState<string>('default');
   const [preselectedJobId, setPreselectedJobId] = useState<string | null>(null);
   const [tailorJobId, setTailorJobId] = useState<string | null>(null);
 
@@ -25,7 +25,7 @@ export const App: React.FC = () => {
       case 'tailor':
         return { title: 'Tailor & Review Studio', subtitle: 'Side-by-side diff, keyword alignment, and iterative AI feedback' };
       case 'templates':
-        return { title: 'Resume Builder & Templates', subtitle: 'High-scoring ATS templates targeted at FAANG & AI startups' };
+        return { title: 'Curator Resume Studio', subtitle: 'Tactile paper workstation • High-scoring ATS templates targeted at FAANG & AI startups' };
       case 'settings':
         return { title: 'Settings Center', subtitle: 'Scraper limits, date cutoff filters, AI provider, and learned guidelines' };
       default:
@@ -36,21 +36,24 @@ export const App: React.FC = () => {
   const { title, subtitle } = getHeaderInfo();
 
   return (
-    <div className="flex h-screen bg-slate-950 text-slate-100 overflow-hidden font-sans">
-      {/* 5-Section Sidebar */}
+    <div className="flex h-screen bg-[#faf8ff] text-[#0f172a] overflow-hidden font-sans antialiased">
+      {/* Curator Studio Asymmetrical Left Navigation Rail */}
       <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-950">
+      {/* Main Fluid Canvas */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#faf8ff]">
         {activeTab !== 'templates' && <Header title={title} subtitle={subtitle} />}
 
-        <main className={`flex-1 overflow-y-auto ${activeTab === 'templates' ? 'p-0 overflow-hidden' : 'p-6'}`}>
+        <main className={`flex-1 overflow-y-auto ${activeTab === 'templates' ? 'p-0 overflow-hidden' : 'p-6 curator-desk'}`}>
           {activeTab === 'overview' && (
             <OverviewDashboard
               onNavigate={(tab, jobId) => {
                 if (jobId) {
-                  setTailorJobId(jobId);
-                  setPreselectedJobId(jobId);
+                  if (tab === 'templates') {
+                    setPreselectedJobId(jobId);
+                  } else {
+                    setTailorJobId(jobId);
+                  }
                 }
                 setActiveTab(tab);
               }}
@@ -72,7 +75,10 @@ export const App: React.FC = () => {
           )}
 
           {activeTab === 'resume' && (
-            <MasterResumeEditor />
+            <MasterResumeEditor
+              activeProfileId={activeProfileId}
+              onProfileChange={setActiveProfileId}
+            />
           )}
 
           {activeTab === 'tailor' && (
@@ -80,7 +86,12 @@ export const App: React.FC = () => {
           )}
 
           {activeTab === 'templates' && (
-            <ResumeStudio preselectedJobId={preselectedJobId} />
+            <ResumeStudio
+              preselectedJobId={preselectedJobId}
+              onConsumePreselectedJob={() => setPreselectedJobId(null)}
+              activeProfileId={activeProfileId}
+              onProfileChange={setActiveProfileId}
+            />
           )}
 
           {activeTab === 'settings' && (

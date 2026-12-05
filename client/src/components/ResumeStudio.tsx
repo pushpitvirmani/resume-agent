@@ -48,13 +48,27 @@ const PAGE_MAX_HEIGHT_PX = 1056;
 
 interface ResumeStudioProps {
   preselectedJobId?: string | null;
+  onConsumePreselectedJob?: () => void;
+  activeProfileId?: string;
+  onProfileChange?: (id: string) => void;
 }
 
-export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) => {
+export const ResumeStudio: React.FC<ResumeStudioProps> = ({
+  preselectedJobId,
+  onConsumePreselectedJob,
+  activeProfileId: controlledProfileId,
+  onProfileChange,
+}) => {
   // Profiles state
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
-  const [activeProfileId, setActiveProfileId] = useState<string>('default');
+  const [internalProfileId, setInternalProfileId] = useState<string>('default');
+  const activeProfileId = controlledProfileId ?? internalProfileId;
+  const setActiveProfileId = (id: string) => {
+    setInternalProfileId(id);
+    onProfileChange?.(id);
+  };
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
+  const fetchSeqRef = useRef<number>(0);
 
   // Resume data state
   const [masterResume, setMasterResume] = useState<ResumeProfile | null>(null);
@@ -131,9 +145,11 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
     try {
       const list = await api.getProfiles();
       setProfiles(list);
-      const defaultProf = list.find((p) => p.isDefault) || list[0];
-      if (defaultProf && activeProfileId === 'default') {
-        setActiveProfileId(defaultProf.id);
+      if (!list.some((p) => p.id === activeProfileId)) {
+        const defaultProf = list.find((p) => p.isDefault) || list[0];
+        if (defaultProf) {
+          setActiveProfileId(defaultProf.id);
+        }
       }
     } catch (err) {
       console.error('Failed to load profiles:', err);
@@ -144,16 +160,36 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
     loadProfiles();
   }, []);
 
-  // Fetch master resume and jobs for the active profile
-  const fetchResumeData = async () => {
+  // Fetch master resume and jobs for the active profile (race-safe)
+  const fetchResumeData = async (targetProfileId: string, preserveTailoredJobId?: string | null) => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const [res, jobsList] = await Promise.all([
-        api.getResume(activeProfileId),
+        api.getResume(targetProfileId),
         api.getJobs(),
       ]);
+      if (seq !== fetchSeqRef.current) return;
+
       setMasterResume(res);
       setJobs(jobsList);
+
+      if (preserveTailoredJobId) {
+        setSelectedSource(preserveTailoredJobId);
+        const tRes = await api.getTailoredResumeByJob(preserveTailoredJobId).catch(() => null);
+        if (seq !== fetchSeqRef.current) return;
+        if (tRes?.ok && tRes.tailoredResume) {
+          setCurrentTailored(tRes.tailoredResume);
+          const tailoredStyling = tRes.tailoredResume.content?.styling;
+          if (tailoredStyling?.templateId) setTemplateId(tailoredStyling.templateId);
+          if (tailoredStyling?.options) setOptions(tailoredStyling.options);
+          setHasUnsavedChanges(false);
+          onConsumePreselectedJob?.();
+          return;
+        }
+      }
+
+      // Strictly display the selected profile's Master Resume
       setSelectedSource('master');
       setCurrentTailored(null);
       if (res?.styling) {
@@ -172,34 +208,17 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
     } catch (err) {
       console.error('Failed to load resume or jobs:', err);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     if (activeProfileId) {
-      fetchResumeData();
+      fetchResumeData(activeProfileId, preselectedJobId);
     }
-  }, [activeProfileId]);
-
-  useEffect(() => {
-    if (preselectedJobId) {
-      setSelectedSource(preselectedJobId);
-      api.getTailoredResumeByJob(preselectedJobId).then((res) => {
-        if (res.ok && res.tailoredResume) {
-          setCurrentTailored(res.tailoredResume);
-          const tailoredStyling = res.tailoredResume.content?.styling;
-          if (tailoredStyling?.templateId) {
-            setTemplateId(tailoredStyling.templateId);
-          }
-          if (tailoredStyling?.options) {
-            setOptions(tailoredStyling.options);
-          }
-          setHasUnsavedChanges(false);
-        }
-      }).catch(console.error);
-    }
-  }, [preselectedJobId]);
+  }, [activeProfileId, preselectedJobId]);
 
   // Handle source switch (master vs tailored job resume)
   const handleSourceChange = async (val: string) => {
@@ -475,65 +494,89 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
   const activeTemplateMeta = TEMPLATES_CATALOG.find((t) => t.id === templateId) || TEMPLATES_CATALOG[0];
 
   return (
-    <div className="flex flex-col h-full bg-slate-950 text-slate-100 overflow-hidden relative">
+    <div className="flex flex-col h-full bg-[#faf8ff] text-[#0f172a] overflow-hidden relative">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-4 right-4 z-50 bg-emerald-950/90 border border-emerald-500/50 text-emerald-200 px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2 text-xs animate-in fade-in slide-in-from-top-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div className="fixed top-4 right-4 z-50 bg-[#ecfdf5] border border-[#a7f3d0] text-[#065f46] px-4 py-2.5 rounded-lg shadow-curator-float flex items-center gap-2 text-xs font-mono font-medium animate-in fade-in slide-in-from-top-2">
+          <CheckCircle2 className="w-4 h-4 text-[#10b981]" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Top Studio Control Bar */}
-      <header className="px-5 py-3 bg-slate-900/90 backdrop-blur border-b border-slate-800 flex flex-wrap items-center justify-between gap-4 z-20">
+      <header className="px-5 py-3 bg-white border-b border-[#e2e8f0] flex flex-wrap items-center justify-between gap-4 z-20">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-lg shadow-md shadow-indigo-500/20">
+          <div className="p-2 bg-gradient-to-br from-[#4f46e5] to-[#8b5cf6] rounded-lg shadow-md shadow-indigo-500/20">
             <Layers className="w-5 h-5 text-white" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-base font-bold text-white tracking-tight">ATS Resume Studio</h1>
-              <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+              <h1 className="font-display text-base font-bold text-[#0f172a] tracking-tight">Curator Studio Workstation</h1>
+              <span className="px-2 py-0.5 text-xs font-mono font-semibold rounded-full bg-indigo-50 text-[#4f46e5] border border-indigo-200">
                 10 Pro Templates
               </span>
             </div>
-            <p className="text-xs text-slate-400">
-              One-stop presentation engine • Strictly formatted 1-pager • ATS Compliant
+            <p className="text-xs text-[#64748b]">
+              Tactile paper canvas • Strict 1-page formatting • ATS-compliant linear structure
             </p>
           </div>
         </div>
 
-        {/* Profile Selector Pill & Source Picker */}
-        <div className="flex items-center gap-3">
-          {/* Active Profile Pill */}
-          <button
-            onClick={() => setShowProfileModal(true)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-medium text-slate-200 transition-all shadow-sm group"
-            title="Switch or manage profiles (all profiles maintain 100% independent resumes & rules)"
-          >
-            <User className="w-3.5 h-3.5 text-indigo-400 group-hover:scale-110 transition-transform" />
-            <span className="text-slate-400">Profile:</span>
-            <span className="font-semibold text-white max-w-[130px] truncate">
-              {activeProfile ? activeProfile.name : 'Pushpit Virmani'}
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:translate-x-0.5 transition-transform" />
-          </button>
+        {/* Profile Selector Dropdown + Manage Modal & Source Picker */}
+        <div className="flex items-center gap-3 flex-wrap">
+          {/* Active Profile Selector + Manage Button */}
+          <div className="flex items-center bg-[#faf8ff] rounded-lg border border-[#e2e8f0] shadow-sm overflow-hidden">
+            <div className="flex items-center gap-1.5 pl-2.5 pr-1 py-1.5">
+              <User className="w-3.5 h-3.5 text-[#4f46e5] shrink-0" />
+              <span className="text-xs text-[#64748b] font-medium">Profile:</span>
+              <select
+                value={activeProfileId}
+                onChange={(e) => {
+                  onConsumePreselectedJob?.();
+                  setActiveProfileId(e.target.value);
+                }}
+                className="bg-transparent text-xs font-semibold text-[#0f172a] focus:outline-none cursor-pointer max-w-[180px] truncate pr-1"
+                title="Switch profile to display that profile's specific Master Resume"
+              >
+                {profiles.length === 0 ? (
+                  <option value="default" className="bg-white text-[#0f172a]">
+                    Pushpit Virmani (Default)
+                  </option>
+                ) : (
+                  profiles.map((p) => (
+                    <option key={p.id} value={p.id} className="bg-white text-[#0f172a]">
+                      {p.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowProfileModal(true)}
+              className="px-2.5 py-1.5 border-l border-[#e2e8f0] hover:bg-white text-[11px] font-semibold text-[#4f46e5] flex items-center gap-1 transition-colors"
+              title="Create or delete profiles"
+            >
+              <span>Manage</span>
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          </div>
 
           {/* Resume Version Selector */}
-          <div className="flex items-center gap-2 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
-            <Briefcase className="w-3.5 h-3.5 text-slate-400" />
+          <div className="flex items-center gap-2 bg-[#faf8ff] px-2.5 py-1.5 rounded-lg border border-[#e2e8f0]">
+            <Briefcase className="w-3.5 h-3.5 text-[#64748b]" />
             <select
               value={selectedSource}
               onChange={(e) => handleSourceChange(e.target.value)}
-              className="bg-transparent text-xs text-slate-200 focus:outline-none cursor-pointer pr-1"
+              className="bg-transparent text-xs text-[#0f172a] font-medium focus:outline-none cursor-pointer pr-1 max-w-[240px] truncate"
             >
-              <option value="master" className="bg-slate-800 text-slate-200">
-                Master Resume (Default)
+              <option value="master" className="bg-white text-[#0f172a]">
+                {activeProfile ? `${activeProfile.name} — Master Resume` : 'Master Resume (Default)'}
               </option>
               {jobs
                 .filter((j) => j.status === 'tailoring' || j.status === 'applied')
                 .map((j) => (
-                  <option key={j.id} value={j.id} className="bg-slate-800 text-slate-200">
+                  <option key={j.id} value={j.id} className="bg-white text-[#0f172a]">
                     Tailored: {j.company} - {j.title}
                   </option>
                 ))}
@@ -543,21 +586,21 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
           {/* Format & Bold Content Button */}
           <button
             onClick={() => setShowBulletEditor(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-lg text-xs font-medium transition-all"
+            className="curator-btn-secondary px-3 py-1.5 text-xs text-[#4f46e5] border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 gap-1.5"
             title="Select specific words or metrics to bold (Ctrl+B) and add impact hooks"
           >
-            <Edit3 className="w-3.5 h-3.5 text-indigo-400" />
+            <Edit3 className="w-3.5 h-3.5 text-[#4f46e5]" />
             <span>Format & Bold Words</span>
           </button>
 
-          {/* SAVE CHANGES CTA: Only persists to database on click */}
+          {/* SAVE CHANGES CTA */}
           <button
             onClick={handlePersistStudioChanges}
             disabled={savingStudio}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-md transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-sm transition-all cursor-pointer ${
               hasUnsavedChanges
-                ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30 ring-2 ring-emerald-400/50 animate-pulse'
-                : 'bg-emerald-700/80 hover:bg-emerald-600 text-white border border-emerald-500/40 shadow-sm'
+                ? 'bg-[#10b981] hover:bg-[#059669] text-white shadow-emerald-600/30 ring-2 ring-emerald-400/50 animate-pulse'
+                : 'curator-btn-primary'
             }`}
             title="Persist changes to database"
           >
@@ -573,7 +616,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
           <button
             onClick={handleExportPdf}
             disabled={exportingPdf}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-lg text-xs font-semibold shadow-md shadow-indigo-600/20 transition-all active:scale-95 disabled:opacity-50"
+            className="curator-btn-primary px-3.5 py-1.5 text-xs font-mono disabled:opacity-50 gap-1.5"
             title="Download pure ATS 1-page PDF document (.pdf)"
           >
             {exportingPdf ? (
@@ -588,13 +631,13 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
           <button
             onClick={handleExportDocx}
             disabled={exportingDocx}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-medium transition-all shadow-sm disabled:opacity-50"
+            className="curator-btn-secondary px-3.5 py-1.5 text-xs font-mono disabled:opacity-50 gap-1.5"
             title="Download ATS-compliant Word document (.docx)"
           >
             {exportingDocx ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4f46e5]" />
             ) : (
-              <Download className="w-3.5 h-3.5 text-indigo-400" />
+              <Download className="w-3.5 h-3.5 text-[#4f46e5]" />
             )}
             <span>{exportingDocx ? 'Generating...' : 'Word (.docx)'}</span>
           </button>
@@ -602,7 +645,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
           {/* Print / Browser Print Dialog Button */}
           <button
             onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-lg text-xs font-medium transition-all"
+            className="curator-btn-secondary px-3 py-1.5 text-xs gap-1.5 text-[#64748b]"
             title="Open browser print dialog (isolated resume sheet only)"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -612,9 +655,9 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
       </header>
 
       {/* 10-Template Carousel Ribbon */}
-      <div className="bg-slate-900 border-b border-slate-800 px-5 py-2.5 overflow-x-auto scrollbar-thin">
+      <div className="bg-[#faf8ff] border-b border-[#e2e8f0] px-5 py-2.5 overflow-x-auto scrollbar-thin">
         <div className="flex items-center gap-2.5 min-w-max">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">
+          <span className="text-[11px] font-mono font-bold text-[#64748b] uppercase tracking-wider mr-1">
             Top Company Templates:
           </span>
           {TEMPLATES_CATALOG.map((tpl) => {
@@ -628,8 +671,8 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                 }}
                 className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${
                   isSelected
-                    ? 'bg-indigo-600/20 border-indigo-500 text-white shadow-sm shadow-indigo-500/20'
-                    : 'bg-slate-800/60 border-slate-700/60 text-slate-300 hover:bg-slate-800 hover:border-slate-600'
+                    ? 'bg-white border-[#4f46e5] text-[#0f172a] shadow-sm ring-1 ring-indigo-500/20 font-semibold'
+                    : 'bg-white/80 border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
                 }`}
               >
                 <div
@@ -639,7 +682,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                 <span className="font-semibold">{tpl.name}</span>
                 <span
                   className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
-                    isSelected ? 'bg-indigo-500/30 text-indigo-200' : 'bg-slate-700 text-slate-400'
+                    isSelected ? 'bg-indigo-50 text-[#4f46e5] border border-indigo-200' : 'bg-[#f1f5f9] text-[#64748b]'
                   }`}
                 >
                   {tpl.company}
@@ -650,28 +693,28 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
         </div>
       </div>
 
-      {/* 1-Page Overflow Diagnostic Alert (Live calculation) */}
+      {/* 1-Page Overflow Diagnostic Alert */}
       {isOverflowing && (
-        <div className="bg-amber-950/70 border-b border-amber-600/40 px-5 py-2 text-xs text-amber-200 flex items-center justify-between gap-4 animate-in fade-in slide-in-from-top-1">
+        <div className="bg-[#fef3c7] border-b border-[#fde68a] px-5 py-2 text-xs text-[#92400e] flex items-center justify-between gap-4 font-mono">
           <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-[#d97706] flex-shrink-0" />
             <span>
               <strong>1-Page Overflow Detected:</strong> Content exceeds standard 1-page Letter height by{' '}
-              <span className="font-mono font-bold text-amber-300">+{overflowPx}px</span> (~
+              <span className="font-bold text-[#b45309]">+{overflowPx}px</span> (~
               {Math.ceil(overflowPx / 20)} lines).
             </span>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={handleAutoFitCompact}
-              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded font-medium text-[11px] transition-colors flex items-center gap-1 shadow-sm"
+              className="px-2.5 py-1 bg-[#d97706] hover:bg-[#b45309] text-white rounded font-medium text-[11px] transition-colors flex items-center gap-1 shadow-sm font-sans"
             >
               <Scissors className="w-3 h-3" />
               Auto-Compact Spacing
             </button>
             <button
               onClick={handleUltraCompact}
-              className="px-2.5 py-1 bg-amber-800/80 hover:bg-amber-700 text-amber-100 rounded font-medium text-[11px] transition-colors border border-amber-600/40"
+              className="px-2.5 py-1 bg-white hover:bg-[#fffbeb] text-[#92400e] rounded font-medium text-[11px] transition-colors border border-[#fde68a] font-sans"
             >
               Switch to Max Density (YC)
             </button>
@@ -681,66 +724,66 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
 
       {/* Main Studio Work Area */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left Toolbar: Typography, Sizing, Colors & Diagnostics */}
-        <aside className="w-72 bg-slate-900 border-r border-slate-800 p-4 overflow-y-auto flex flex-col gap-5 flex-shrink-0">
+        {/* Left Toolbar / Contextual Inspector */}
+        <aside className="w-72 bg-white border-r border-[#e2e8f0] p-4 overflow-y-auto flex flex-col gap-5 flex-shrink-0 text-[#0f172a]">
           {/* Active Template Card */}
-          <div className="p-3 rounded-xl bg-slate-800/50 border border-slate-700/80">
+          <div className="p-3.5 rounded-lg bg-[#faf8ff] border border-[#e2e8f0]">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] uppercase font-bold tracking-wider text-indigo-400">
+              <span className="text-[10px] font-mono uppercase font-bold tracking-wider text-[#4f46e5]">
                 Active Template
               </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 font-mono">
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-white text-[#64748b] font-mono border border-[#e2e8f0]">
                 {activeTemplateMeta.company}
               </span>
             </div>
-            <h3 className="text-sm font-bold text-white mb-1">{activeTemplateMeta.name}</h3>
-            <p className="text-xs text-slate-400 leading-relaxed mb-2">
+            <h3 className="font-display text-sm font-bold text-[#0f172a] mb-1">{activeTemplateMeta.name}</h3>
+            <p className="text-xs text-[#64748b] leading-relaxed mb-2">
               {activeTemplateMeta.tagline}
             </p>
-            <div className="text-[11px] text-slate-300 bg-slate-800/90 p-2 rounded-lg border border-slate-700/50">
-              <span className="text-indigo-400 font-semibold">Best for: </span>
+            <div className="text-[11px] text-[#475569] bg-white p-2 rounded-md border border-[#e2e8f0]">
+              <span className="text-[#4f46e5] font-semibold">Best for: </span>
               {activeTemplateMeta.bestFor}
             </div>
           </div>
 
           {/* 1-Page Auto-Sizing Engine Status */}
-          <div className="p-3 rounded-xl bg-slate-800/40 border border-slate-700/60">
+          <div className="p-3.5 rounded-lg bg-[#faf8ff] border border-[#e2e8f0]">
             <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Minimize2 className="w-3.5 h-3.5 text-indigo-400" />
+              <label className="text-xs font-semibold text-[#0f172a] flex items-center gap-1.5">
+                <Minimize2 className="w-3.5 h-3.5 text-[#4f46e5]" />
                 1-Page Auto-Sizing
               </label>
               <input
                 type="checkbox"
                 checked={autoFitOnePage}
                 onChange={(e) => setAutoFitOnePage(e.target.checked)}
-                className="rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 bg-slate-800 cursor-pointer"
+                className="rounded border-[#cbd5e1] text-[#4f46e5] focus:ring-indigo-500 cursor-pointer"
               />
             </div>
             <div className="space-y-1.5 text-[11px]">
-              <div className="flex justify-between text-slate-400">
+              <div className="flex justify-between text-[#64748b]">
                 <span>Standard 1-Page Height:</span>
-                <span className="font-mono text-slate-300">{PAGE_MAX_HEIGHT_PX}px</span>
+                <span className="font-mono text-[#0f172a] font-medium">{PAGE_MAX_HEIGHT_PX}px</span>
               </div>
-              <div className="flex justify-between text-slate-400">
+              <div className="flex justify-between text-[#64748b]">
                 <span>Current Height:</span>
                 <span
                   className={`font-mono font-bold ${
-                    isOverflowing ? 'text-amber-400' : 'text-emerald-400'
+                    isOverflowing ? 'text-[#d97706]' : 'text-[#10b981]'
                   }`}
                 >
                   {measuredHeight}px
                 </span>
               </div>
-              <div className="flex justify-between text-slate-400">
+              <div className="flex justify-between text-[#64748b]">
                 <span>Fit Status:</span>
                 {isOverflowing ? (
-                  <span className="text-amber-400 font-semibold flex items-center gap-1">
+                  <span className="text-[#d97706] font-semibold flex items-center gap-1">
                     <AlertTriangle className="w-3 h-3" />
                     Overflow (+{overflowPx}px)
                   </span>
                 ) : (
-                  <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                  <span className="text-[#10b981] font-semibold flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3" />
                     Fits 1-Page Cleanly
                   </span>
@@ -751,18 +794,18 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
 
           {/* Font Family Options */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
-              <Type className="w-3.5 h-3.5 text-indigo-400" />
+            <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
+              <Type className="w-3.5 h-3.5 text-[#4f46e5]" />
               Font Typography
             </label>
             <div className="grid grid-cols-2 gap-1.5">
               {[
                 { label: 'Inter (Clean)', value: 'Inter' },
+                { label: 'Plus Jakarta', value: 'Plus Jakarta Sans' },
                 { label: 'Roboto (Modern)', value: 'Roboto' },
                 { label: 'Garamond (Ivy)', value: 'Garamond' },
                 { label: 'Georgia (Serif)', value: 'Georgia' },
                 { label: 'JetBrains (Tech)', value: 'JetBrains Mono' },
-                { label: 'Playfair (Classic)', value: 'Playfair Display' },
               ].map((f) => (
                 <button
                   key={f.value}
@@ -772,8 +815,8 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                   }}
                   className={`px-2.5 py-1.5 text-xs rounded-lg border text-left transition-all ${
                     options.fontFamily === f.value
-                      ? 'bg-indigo-600/30 border-indigo-500 text-white font-semibold'
-                      : 'bg-slate-800/60 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                      ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
+                      : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
                   }`}
                 >
                   {f.label}
@@ -782,10 +825,10 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
             </div>
           </div>
 
-          {/* Sizing & Density Preset (Safe ATS bounds strictly preserved) */}
+          {/* Sizing & Density Preset */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-indigo-400" />
+            <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
+              <Sliders className="w-3.5 h-3.5 text-[#4f46e5]" />
               Font Size & Density
             </label>
             <div className="grid grid-cols-3 gap-1.5">
@@ -802,23 +845,23 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                   }}
                   className={`px-2 py-1.5 text-[11px] rounded-lg border text-center transition-all ${
                     options.fontSize === s.id
-                      ? 'bg-indigo-600/30 border-indigo-500 text-white font-semibold'
-                      : 'bg-slate-800/60 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                      ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
+                      : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
                   }`}
                 >
                   {s.label}
                 </button>
               ))}
             </div>
-            <p className="text-[10px] text-slate-500 mt-1">
-              *Never drops below safe ATS readability threshold (9pt / 12px).
+            <p className="text-[10px] text-[#94a3b8] mt-1 font-mono">
+              *Preserves safe ATS readability threshold (9pt / 12px).
             </p>
           </div>
 
           {/* Vertical Spacing Preset */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
-              <Maximize2 className="w-3.5 h-3.5 text-indigo-400" />
+            <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
+              <Maximize2 className="w-3.5 h-3.5 text-[#4f46e5]" />
               Vertical Line Spacing
             </label>
             <div className="grid grid-cols-3 gap-1.5">
@@ -835,8 +878,8 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                   }}
                   className={`px-2 py-1.5 text-[11px] rounded-lg border text-center transition-all ${
                     options.spacing === sp.id
-                      ? 'bg-indigo-600/30 border-indigo-500 text-white font-semibold'
-                      : 'bg-slate-800/60 border-slate-700/60 text-slate-400 hover:text-slate-200'
+                      ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
+                      : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
                   }`}
                 >
                   {sp.label}
@@ -847,18 +890,18 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
 
           {/* Accent Color Palette */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-indigo-400" />
+            <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5 text-[#4f46e5]" />
               Theme Accent Color
             </label>
             <div className="flex items-center gap-2 flex-wrap">
               {[
                 { name: 'Charcoal Slate', color: '#0f172a' },
-                { name: 'Stripe Indigo', color: '#4f46e5' },
+                { name: 'Curator Electric Indigo', color: '#4f46e5' },
                 { name: 'Apple Deep Blue', color: '#1e3a8a' },
                 { name: 'McKinsey Ocean', color: '#0369a1' },
-                { name: 'Uber Emerald', color: '#047857' },
-                { name: 'Anthropic Purple', color: '#6366f1' },
+                { name: 'Curator Emerald', color: '#10b981' },
+                { name: 'Synthetic Violet', color: '#8b5cf6' },
                 { name: 'YC Crimson Orange', color: '#ea580c' },
                 { name: 'Klarna Teal', color: '#0d9488' },
               ].map((c) => (
@@ -872,8 +915,8 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                   title={c.name}
                   className={`w-6 h-6 rounded-full border-2 transition-transform ${
                     options.accentColor === c.color
-                      ? 'scale-125 border-white shadow-md'
-                      : 'border-slate-700 hover:scale-110'
+                      ? 'scale-125 border-[#0f172a] shadow-md ring-2 ring-indigo-200'
+                      : 'border-white hover:scale-110 shadow-sm'
                   }`}
                 />
               ))}
@@ -884,7 +927,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                   setOptions({ ...options, accentColor: e.target.value });
                   setHasUnsavedChanges(true);
                 }}
-                className="w-6 h-6 rounded-full border border-slate-700 cursor-pointer bg-transparent"
+                className="w-6 h-6 rounded-full border border-[#cbd5e1] cursor-pointer bg-transparent"
                 title="Custom Color"
               />
             </div>
@@ -892,7 +935,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
 
           {/* Quick ATS Match Metric */}
           {renderable && (
-            <div className="mt-auto pt-3 border-t border-slate-800">
+            <div className="mt-auto pt-3 border-t border-[#e2e8f0]">
               <ATSScoreEvaluator
                 resume={renderable}
                 options={options}
@@ -901,31 +944,31 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
           )}
         </aside>
 
-        {/* Center Canvas: Live 1-Page Preview Container */}
-        <main className="flex-1 bg-slate-950 p-6 overflow-y-auto flex flex-col items-center justify-start relative">
-          {/* Zoom & View Controls */}
-          <div className="sticky top-0 z-10 mb-4 bg-slate-900/80 backdrop-blur border border-slate-800 rounded-full px-4 py-1.5 flex items-center gap-3 shadow-lg">
+        {/* Center Canvas Desk: Live Paper Sheet Workspace */}
+        <main className="flex-1 curator-desk p-6 overflow-y-auto flex flex-col items-center justify-start relative">
+          {/* Zoom & View Controls (Floating Glassmorphic Toolbar) */}
+          <div className="sticky top-0 z-10 mb-4 curator-toolbar px-4 py-1.5 flex items-center gap-3">
             <button
               onClick={() => setZoomLevel((z) => Math.max(z - 10, 50))}
-              className="text-slate-400 hover:text-white transition-colors"
+              className="text-[#64748b] hover:text-[#0f172a] transition-colors"
               title="Zoom Out"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            <span className="text-xs font-mono font-medium text-slate-300 w-12 text-center">
+            <span className="text-xs font-mono font-medium text-[#0f172a] w-12 text-center">
               {zoomLevel}%
             </span>
             <button
               onClick={() => setZoomLevel((z) => Math.min(z + 10, 150))}
-              className="text-slate-400 hover:text-white transition-colors"
+              className="text-[#64748b] hover:text-[#0f172a] transition-colors"
               title="Zoom In"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
-            <div className="h-3 w-px bg-slate-700" />
+            <div className="h-3 w-px bg-[#e2e8f0]" />
             <button
               onClick={() => setZoomLevel(95)}
-              className="text-[11px] font-medium text-slate-400 hover:text-indigo-400 transition-colors"
+              className="text-[11px] font-medium text-[#4f46e5] hover:text-[#4338ca] transition-colors"
             >
               Reset (Fit)
             </button>
@@ -933,14 +976,14 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
 
           {loading ? (
             <div className="flex flex-col items-center justify-center h-96 gap-3">
-              <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
-              <p className="text-xs text-slate-400">Loading profile resume and templates...</p>
+              <Loader2 className="w-8 h-8 animate-spin text-[#4f46e5]" />
+              <p className="text-xs text-[#64748b]">Loading profile resume and templates...</p>
             </div>
           ) : !renderable ? (
             <div className="flex flex-col items-center justify-center h-96 gap-3 text-center max-w-sm">
-              <Info className="w-8 h-8 text-amber-500" />
-              <p className="text-sm font-semibold text-slate-200">No Master Resume Found</p>
-              <p className="text-xs text-slate-400">
+              <Info className="w-8 h-8 text-[#f59e0b]" />
+              <p className="font-display text-sm font-semibold text-[#0f172a]">No Master Resume Found</p>
+              <p className="text-xs text-[#64748b]">
                 Profile "{activeProfile?.name}" does not have master resume data loaded yet.
               </p>
             </div>
@@ -949,11 +992,11 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
               className="relative transition-transform duration-150 origin-top flex flex-col items-center pb-24"
               style={{ transform: `scale(${zoomLevel / 100})` }}
             >
-              {/* The Standard 8.5in x 11in Page Container (816px x 1056px at 96 DPI) */}
+              {/* Curator Studio Tactile Paper Sheet (8.5in x 11in, hairline border, soft diffusion) */}
               <div
                 id="printable-resume"
                 ref={resumeContainerRef}
-                className="printable-resume-sheet w-[816px] min-h-[1056px] bg-white text-slate-900 shadow-2xl rounded-sm print:shadow-none print:m-0 print:w-full relative transition-all"
+                className="printable-resume-sheet w-[816px] min-h-[1056px] bg-white text-[#0f172a] shadow-curator-card border border-[#e2e8f0] rounded-sm print:shadow-none print:m-0 print:w-full relative transition-all"
                 style={{
                   fontFamily: options.fontFamily,
                 }}
@@ -964,8 +1007,8 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                   style={{ top: `${PAGE_MAX_HEIGHT_PX}px` }}
                 >
                   <div className="border-b-2 border-dashed border-red-500/80 w-full relative">
-                    <span className="absolute right-3 -top-2.5 bg-red-600 text-white text-[9px] font-bold px-2 py-0.5 rounded shadow">
-                      1-PAGE CUTOFF BOUNDARY ({PAGE_MAX_HEIGHT_PX}px)
+                    <span className="absolute right-3 -top-2.5 bg-red-600 text-white text-[9px] font-mono font-bold px-2 py-0.5 rounded shadow">
+                      1-PAGE CUTOFF BOUNDARY (${PAGE_MAX_HEIGHT_PX}px)
                     </span>
                   </div>
                 </div>
@@ -980,18 +1023,18 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
 
               {/* Overflow Notice Tag Below Document */}
               {isOverflowing && (
-                <div className="mt-4 p-3 bg-amber-900/30 border border-amber-600/40 rounded-xl text-xs text-amber-300 flex items-center gap-3 max-w-[816px] w-full print:hidden">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+                <div className="mt-4 p-3.5 bg-[#fef3c7] border border-[#fde68a] rounded-lg text-xs text-[#92400e] flex items-center gap-3 max-w-[816px] w-full print:hidden shadow-sm">
+                  <AlertTriangle className="w-4 h-4 text-[#d97706] flex-shrink-0" />
                   <div className="flex-1">
                     <p className="font-semibold">Content currently spills past 1-page:</p>
-                    <p className="text-amber-200/80 text-[11px]">
+                    <p className="text-[#b45309] text-[11px]">
                       Tip: Use "Format & Bold Words" to trim unnecessary filler, click "Auto-Compact
                       Spacing", or select the "Compact 1-Page Maximum (YC)" template.
                     </p>
                   </div>
                   <button
                     onClick={handleAutoFitCompact}
-                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg text-xs font-semibold whitespace-nowrap"
+                    className="px-3 py-1.5 bg-[#d97706] hover:bg-[#b45309] text-white rounded-lg text-xs font-semibold whitespace-nowrap shadow-sm"
                   >
                     Auto-Fit 1 Page
                   </button>
@@ -1008,6 +1051,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
           profiles={profiles}
           activeProfileId={activeProfileId}
           onSelectProfile={(id) => {
+            onConsumePreselectedJob?.();
             setActiveProfileId(id);
           }}
           onProfilesChanged={loadProfiles}
@@ -1017,32 +1061,32 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
 
       {/* Bullet Word-Bolding & Content Editor Modal */}
       {showBulletEditor && renderable && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#e2e8f0] rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-curator-float overflow-hidden text-[#0f172a]">
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/80">
+            <div className="px-6 py-4 border-b border-[#e2e8f0] flex items-center justify-between bg-[#faf8ff]">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-indigo-500/20 text-indigo-400 rounded-lg">
+                <div className="p-2 bg-indigo-50 text-[#4f46e5] rounded-lg border border-indigo-200">
                   <Edit3 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-white">Bullet Point & Word Formatter</h2>
-                  <p className="text-xs text-slate-400">
-                    Select words and press <kbd className="px-1.5 py-0.5 bg-slate-800 rounded text-slate-300 font-mono">Ctrl+B</kbd> or click <strong>Bold</strong> to highlight key metrics & metrics hooks.
+                  <h2 className="font-display text-base font-bold text-[#0f172a]">Bullet Point & Word Formatter</h2>
+                  <p className="text-xs text-[#64748b]">
+                    Select words and press <kbd className="px-1.5 py-0.5 bg-white border border-[#e2e8f0] rounded text-[#0f172a] font-mono shadow-sm">Ctrl+B</kbd> or click <strong>Bold</strong> to highlight key metrics & metrics hooks.
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setShowBulletEditor(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
+                className="text-[#64748b] hover:text-[#0f172a] p-1 rounded-lg hover:bg-[#f1f5f9] transition-colors"
               >
                 ✕
               </button>
             </div>
 
             {/* Experience Selector Tabs */}
-            <div className="px-6 py-2.5 bg-slate-950 border-b border-slate-800/80 flex items-center gap-2 overflow-x-auto">
-              <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider mr-2">
+            <div className="px-6 py-2.5 bg-white border-b border-[#e2e8f0] flex items-center gap-2 overflow-x-auto">
+              <span className="text-xs text-[#64748b] font-mono font-semibold uppercase tracking-wider mr-2">
                 Roles:
               </span>
               {renderable.experience.map((exp, idx) => (
@@ -1051,17 +1095,17 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                   onClick={() => setEditingExperienceIndex(idx)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
                     editingExperienceIndex === idx
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                      ? 'bg-indigo-50 border border-indigo-200 text-[#4f46e5] font-semibold'
+                      : 'bg-[#faf8ff] border border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
                   }`}
                 >
-                  {exp.company || `Role ${idx + 1}`}
+                  {exp.company || ('Role ' + (idx + 1))}
                 </button>
               ))}
             </div>
 
             {/* Bullet Editors List */}
-            <div className="p-6 overflow-y-auto space-y-5 flex-1">
+            <div className="p-6 overflow-y-auto space-y-5 flex-1 bg-[#faf8ff]">
               {renderable.experience[editingExperienceIndex] ? (
                 renderable.experience[editingExperienceIndex].bullets.map((bullet, bIdx) => (
                   <div key={bIdx} className="space-y-1">
@@ -1077,19 +1121,19 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({ preselectedJobId }) 
                   </div>
                 ))
               ) : (
-                <p className="text-xs text-slate-400">No experience roles available to edit.</p>
+                <p className="text-xs text-[#64748b]">No experience roles available to edit.</p>
               )}
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-3.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between">
-              <div className="text-xs text-slate-400 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+            <div className="px-6 py-3.5 border-t border-[#e2e8f0] bg-white flex items-center justify-between">
+              <div className="text-xs text-[#64748b] flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#4f46e5]" />
                 Changes update the live resume template instantly.
               </div>
               <button
                 onClick={() => setShowBulletEditor(false)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-lg text-xs transition-colors"
+                className="curator-btn-primary px-4 py-2 text-xs font-semibold"
               >
                 Done Formatting
               </button>

@@ -45,22 +45,22 @@ export async function startScrape(customOptions?: Partial<ScrapeOptions>): Promi
         keywords: 'Product Manager',
         location: 'Remote',
         maxScrapeJobs: 25,
-        dateFilterPreset: 'past_week',
+        dateFilterPreset: 'past_24h',
       },
     });
   }
 
-  const keywords = customOptions?.keywords || settings.keywords || 'Product Manager';
-  const location = customOptions?.location || settings.location || 'Remote';
+  const keywords = (customOptions?.keywords || settings.keywords || 'Product Manager').trim();
+  const location = (customOptions?.location || settings.location || 'Remote').trim();
   const maxJobs = customOptions?.maxJobs || settings.maxScrapeJobs || 25;
-  const datePreset = customOptions?.datePreset || settings.dateFilterPreset || 'past_week';
+  const datePreset = customOptions?.datePreset || 'past_24h';
   const dateFrom = customOptions?.dateFrom || (settings.scrapeDateFrom ? settings.scrapeDateFrom.toISOString() : undefined);
 
   state.isRunning = true;
   state.error = null;
   state.currentCount = 0;
   state.maxJobs = maxJobs;
-  state.progress = `Starting scrape for "${keywords}" in "${location}" (max: ${maxJobs})...`;
+  state.progress = `Searching LinkedIn for new "${keywords}" jobs in "${location}" (last 24 hours)...`;
 
   // Run asynchronously without blocking response
   (async () => {
@@ -74,7 +74,7 @@ export async function startScrape(customOptions?: Partial<ScrapeOptions>): Promi
         dateFrom,
         onProgress: (p) => {
           state.currentCount = p.current;
-          state.progress = `Scraped ${p.current} of ${p.total}: ${p.title} at ${p.company}`;
+          state.progress = `Found ${p.current} new job${p.current === 1 ? '' : 's'} (last 24h): ${p.title} at ${p.company}`;
         },
       });
 
@@ -83,7 +83,10 @@ export async function startScrape(customOptions?: Partial<ScrapeOptions>): Promi
         inserted: result.inserted,
         updated: result.updated,
       };
-      state.progress = `Completed: Scraped ${result.scraped} jobs (${result.inserted} new added to feed).`;
+      state.progress =
+        result.inserted > 0
+          ? `Completed: Fetched ${result.inserted} new "${keywords}" job${result.inserted === 1 ? '' : 's'} from the last 24 hours.`
+          : `Up to date: Checked ${result.scraped} matching "${keywords}" jobs from the last 24 hours (no newer postings found).`;
       state.lastRunAt = new Date().toISOString();
       console.log(`[Scheduler] Scrape finished successfully: ${JSON.stringify(state.lastResult)}`);
     } catch (err: any) {

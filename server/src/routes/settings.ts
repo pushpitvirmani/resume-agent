@@ -18,7 +18,7 @@ router.get('/', async (req, res) => {
           activeAiProvider: 'gemini',
           dailyScheduleCron: '0 9 * * *',
           maxScrapeJobs: 25,
-          dateFilterPreset: 'past_week',
+          dateFilterPreset: 'past_24h',
           keywords: 'Product Manager',
           location: 'Remote',
           headless: true
@@ -64,7 +64,7 @@ router.put('/', async (req, res) => {
         dailyScheduleCron: data.dailyScheduleCron || '0 9 * * *',
         maxScrapeJobs: data.maxScrapeJobs !== undefined ? data.maxScrapeJobs : 25,
         scrapeDateFrom: data.scrapeDateFrom ? new Date(data.scrapeDateFrom) : null,
-        dateFilterPreset: data.dateFilterPreset || 'past_week',
+        dateFilterPreset: data.dateFilterPreset || 'past_24h',
         keywords: data.keywords || 'Product Manager',
         location: data.location || 'Remote',
         headless: data.headless !== undefined ? data.headless : true

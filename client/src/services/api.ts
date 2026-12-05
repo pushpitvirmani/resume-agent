@@ -9,7 +9,7 @@ import {
 export const api = {
   // Profiles
   async getProfiles(): Promise<import('../types').ProfileItem[]> {
-    const res = await fetch('/api/profiles');
+    const res = await fetch('/api/profiles', { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to fetch profiles');
     const data = await res.json();
     return data.profiles;
@@ -39,15 +39,16 @@ export const api = {
 
   // Master Resume
   async getResume(profileId?: string): Promise<ResumeProfile> {
-    const url = profileId ? `/api/resume?profileId=${profileId}` : '/api/resume';
-    const res = await fetch(url);
+    const url = profileId ? `/api/resume?profileId=${encodeURIComponent(profileId)}` : '/api/resume';
+    const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) throw new Error('Failed to fetch master resume');
     const data = await res.json();
     return data.profile;
   },
 
   async updateResume(profile: ResumeProfile, profileId?: string): Promise<{ profile: ResumeProfile; message: string }> {
-    const payload = profileId ? { ...profile, profileId } : profile;
+    const { id: _existingId, ...rest } = profile;
+    const payload = profileId ? { ...rest, profileId } : profile;
     const res = await fetch('/api/resume', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -75,8 +76,12 @@ export const api = {
     return res.json();
   },
 
-  async resetResumeSeed(): Promise<{ profile: ResumeProfile; message: string }> {
-    const res = await fetch('/api/resume/seed', { method: 'POST' });
+  async resetResumeSeed(profileId?: string): Promise<{ profile: ResumeProfile; message: string }> {
+    const res = await fetch('/api/resume/seed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId: profileId || 'default' }),
+    });
     if (!res.ok) throw new Error('Failed to reset resume to default seed');
     return res.json();
   },

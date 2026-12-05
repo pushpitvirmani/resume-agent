@@ -9,8 +9,7 @@ import {
   AlertCircle,
   Loader2,
   Trash2,
-  Plus,
-  RefreshCw
+  Plus
 } from 'lucide-react';
 import { api } from '../services/api';
 import { AppSettings, ResumeGuideline, AIStatusResponse } from '../types';
@@ -99,19 +98,8 @@ export const SettingsPanel: React.FC = () => {
 
   const handleToggleGuideline = async (id: string, active: boolean) => {
     try {
-      const updated = await api.toggleGuideline(id, active);
-      setGuidelines(guidelines.map((g) => (g.id === id ? updated : g)));
-    } catch (err: any) {
-      setToast({ type: 'error', message: err.message });
-    }
-  };
-
-  const handleDeleteGuideline = async (id: string) => {
-    try {
-      await api.deleteGuideline(id);
-      setGuidelines(guidelines.filter((g) => g.id !== id));
-      setToast({ type: 'success', message: 'Guideline removed' });
-      setTimeout(() => setToast(null), 3000);
+      await api.toggleGuideline(id, active);
+      setGuidelines(guidelines.map((g) => (g.id === id ? { ...g, active } : g)));
     } catch (err: any) {
       setToast({ type: 'error', message: err.message });
     }
@@ -121,11 +109,20 @@ export const SettingsPanel: React.FC = () => {
     e.preventDefault();
     if (!newRule.trim()) return;
     try {
-      const created = await api.createGuideline(newRule.trim(), newCategory);
-      setGuidelines([created, ...guidelines]);
+      const added = await api.createGuideline(newRule.trim(), newCategory);
+      setGuidelines([...guidelines, added]);
       setNewRule('');
-      setToast({ type: 'success', message: 'New global guideline confirmed and saved!' });
+      setToast({ type: 'success', message: 'Guideline added to global system' });
       setTimeout(() => setToast(null), 3000);
+    } catch (err: any) {
+      setToast({ type: 'error', message: err.message });
+    }
+  };
+
+  const handleDeleteGuideline = async (id: string) => {
+    try {
+      await api.deleteGuideline(id);
+      setGuidelines(guidelines.filter((g) => g.id !== id));
     } catch (err: any) {
       setToast({ type: 'error', message: err.message });
     }
@@ -134,7 +131,7 @@ export const SettingsPanel: React.FC = () => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-96">
-        <Loader2 className="w-8 h-8 text-indigo-400 animate-spin" />
+        <Loader2 className="w-8 h-8 text-[#4f46e5] animate-spin" />
       </div>
     );
   }
@@ -144,13 +141,13 @@ export const SettingsPanel: React.FC = () => {
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-16">
       {/* Sub-tabs header */}
-      <div className="flex items-center space-x-2 border-b border-slate-800 pb-3">
+      <div className="flex items-center space-x-2 border-b border-[#e2e8f0] pb-3 overflow-x-auto">
         <button
           onClick={() => setActiveSubTab('scraper')}
           className={`flex items-center space-x-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all ${
             activeSubTab === 'scraper'
-              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+              ? 'bg-indigo-50 border border-indigo-200 text-[#4f46e5] shadow-sm'
+              : 'text-[#64748b] hover:text-[#0f172a] hover:bg-white'
           }`}
         >
           <Sliders className="w-3.5 h-3.5" />
@@ -161,8 +158,8 @@ export const SettingsPanel: React.FC = () => {
           onClick={() => setActiveSubTab('ai')}
           className={`flex items-center space-x-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all ${
             activeSubTab === 'ai'
-              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+              ? 'bg-indigo-50 border border-indigo-200 text-[#4f46e5] shadow-sm'
+              : 'text-[#64748b] hover:text-[#0f172a] hover:bg-white'
           }`}
         >
           <Sparkles className="w-3.5 h-3.5" />
@@ -173,8 +170,8 @@ export const SettingsPanel: React.FC = () => {
           onClick={() => setActiveSubTab('guidelines')}
           className={`flex items-center space-x-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all ${
             activeSubTab === 'guidelines'
-              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+              ? 'bg-indigo-50 border border-indigo-200 text-[#4f46e5] shadow-sm'
+              : 'text-[#64748b] hover:text-[#0f172a] hover:bg-white'
           }`}
         >
           <BookOpen className="w-3.5 h-3.5" />
@@ -185,8 +182,8 @@ export const SettingsPanel: React.FC = () => {
           onClick={() => setActiveSubTab('session')}
           className={`flex items-center space-x-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all ${
             activeSubTab === 'session'
-              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
+              ? 'bg-indigo-50 border border-indigo-200 text-[#4f46e5] shadow-sm'
+              : 'text-[#64748b] hover:text-[#0f172a] hover:bg-white'
           }`}
         >
           <ShieldCheck className="w-3.5 h-3.5" />
@@ -196,23 +193,23 @@ export const SettingsPanel: React.FC = () => {
 
       {toast && (
         <div
-          className={`p-3.5 rounded-xl text-xs flex items-center space-x-2 shadow-lg ${
+          className={`p-3.5 rounded-lg text-xs font-mono flex items-center space-x-2 shadow-sm ${
             toast.type === 'success'
-              ? 'bg-emerald-950/80 border border-emerald-500/50 text-emerald-200'
-              : 'bg-rose-950/80 border border-rose-500/50 text-rose-200'
+              ? 'bg-[#ecfdf5] border border-[#a7f3d0] text-[#065f46]'
+              : 'bg-[#fef2f2] border border-[#fecaca] text-[#991b1b]'
           }`}
         >
-          {toast.type === 'success' ? <Check className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-rose-400" />}
+          {toast.type === 'success' ? <Check className="w-4 h-4 text-[#10b981]" /> : <AlertCircle className="w-4 h-4 text-[#ef4444]" />}
           <span>{toast.message}</span>
         </div>
       )}
 
       {/* TAB 1: Automation & Scraper Limits */}
       {activeSubTab === 'scraper' && (
-        <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-6">
+        <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-6 text-[#0f172a]">
           <div>
-            <h3 className="text-sm font-bold text-slate-100">LinkedIn Scraper Controls & Limits</h3>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <h3 className="font-display text-base font-bold text-[#0f172a]">LinkedIn Scraper Controls & Limits</h3>
+            <p className="text-xs text-[#64748b] mt-0.5">
               Configure how many postings to collect per run and filter by posting date to prevent outdated listings.
             </p>
           </div>
@@ -220,8 +217,8 @@ export const SettingsPanel: React.FC = () => {
           <div className="space-y-5">
             {/* Max Postings Input */}
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-300">
-                Max Postings Limit per Scrape: <strong className="text-indigo-400 font-mono">{settings.maxScrapeJobs} jobs</strong>
+              <label className="text-xs font-semibold text-[#0f172a]">
+                Max Postings Limit per Scrape: <strong className="text-[#4f46e5] font-mono">{settings.maxScrapeJobs} jobs</strong>
               </label>
               <div className="flex items-center space-x-2">
                 <input
@@ -230,7 +227,7 @@ export const SettingsPanel: React.FC = () => {
                   max={200}
                   value={settings.maxScrapeJobs}
                   onChange={(e) => setSettings({ ...settings, maxScrapeJobs: Number(e.target.value) || 25 })}
-                  className="w-32 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+                  className="w-32 curator-input px-3 py-1.5 text-xs"
                 />
                 <div className="flex items-center space-x-1.5">
                   {[10, 25, 50, 100].map((preset) => (
@@ -240,8 +237,8 @@ export const SettingsPanel: React.FC = () => {
                       onClick={() => setSettings({ ...settings, maxScrapeJobs: preset })}
                       className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                         settings.maxScrapeJobs === preset
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                          ? 'bg-[#4f46e5] text-white'
+                          : 'bg-[#faf8ff] border border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
                       }`}
                     >
                       {preset}
@@ -249,23 +246,23 @@ export const SettingsPanel: React.FC = () => {
                   ))}
                 </div>
               </div>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-[#64748b]">
                 Recommended: 25–50 jobs per run to maintain safe LinkedIn session velocity.
               </p>
             </div>
 
             {/* Date Cutoff Filter */}
-            <div className="space-y-2 pt-4 border-t border-slate-800/80">
-              <label className="text-xs font-semibold text-slate-300">
+            <div className="space-y-2 pt-4 border-t border-[#e2e8f0]">
+              <label className="text-xs font-semibold text-[#0f172a]">
                 Date Filter: "From Which Date Onwards"
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] text-slate-400">Preset Range</label>
+                  <label className="text-[11px] text-[#64748b]">Preset Range</label>
                   <select
                     value={settings.dateFilterPreset}
                     onChange={(e: any) => setSettings({ ...settings, dateFilterPreset: e.target.value })}
-                    className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                    className="w-full mt-1 curator-input px-3 py-2 text-xs"
                   >
                     <option value="past_24h">Past 24 Hours</option>
                     <option value="past_week">Past 7 Days (Past Week)</option>
@@ -276,12 +273,12 @@ export const SettingsPanel: React.FC = () => {
 
                 {settings.dateFilterPreset === 'custom' && (
                   <div>
-                    <label className="text-[11px] text-slate-400">Custom Calendar Cutoff Date</label>
+                    <label className="text-[11px] text-[#64748b]">Custom Calendar Cutoff Date</label>
                     <input
                       type="date"
                       value={settings.scrapeDateFrom ? settings.scrapeDateFrom.split('T')[0] : ''}
                       onChange={(e) => setSettings({ ...settings, scrapeDateFrom: e.target.value })}
-                      className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                      className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                     />
                   </div>
                 )}
@@ -289,40 +286,40 @@ export const SettingsPanel: React.FC = () => {
             </div>
 
             {/* Target Keywords and Location */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-800/80">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-[#e2e8f0]">
               <div>
-                <label className="text-xs font-semibold text-slate-300">Target Role Keywords</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Target Role Keywords</label>
                 <input
                   type="text"
                   value={settings.keywords}
                   onChange={(e) => setSettings({ ...settings, keywords: e.target.value })}
                   placeholder="e.g. Senior Product Manager, AI PM"
-                  className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                  className="w-full mt-1 curator-input px-3 py-2 text-xs"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-300">Target Location</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Target Location</label>
                 <input
                   type="text"
                   value={settings.location}
                   onChange={(e) => setSettings({ ...settings, location: e.target.value })}
                   placeholder="e.g. Remote, United States, India"
-                  className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                  className="w-full mt-1 curator-input px-3 py-2 text-xs"
                 />
               </div>
             </div>
 
             {/* Schedule & Headless Toggle */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-800/80">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-[#e2e8f0]">
               <div>
-                <label className="text-xs font-semibold text-slate-300">Daily Schedule (Cron)</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Daily Schedule (Cron)</label>
                 <input
                   type="text"
                   value={settings.dailyScheduleCron}
                   onChange={(e) => setSettings({ ...settings, dailyScheduleCron: e.target.value })}
-                  className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-indigo-500"
+                  className="w-full mt-1 curator-input px-3 py-2 text-xs font-mono"
                 />
-                <span className="text-[10px] text-slate-500 mt-1 block">Default: '0 9 * * *' (9:00 AM daily)</span>
+                <span className="text-[10px] text-[#64748b] mt-1 block">Default: '0 9 * * *' (9:00 AM daily)</span>
               </div>
               <div className="flex items-center space-x-3 pt-5">
                 <input
@@ -330,22 +327,22 @@ export const SettingsPanel: React.FC = () => {
                   id="headlessToggle"
                   checked={settings.headless}
                   onChange={(e) => setSettings({ ...settings, headless: e.target.checked })}
-                  className="w-4 h-4 rounded text-indigo-600 bg-slate-950 border-slate-800 focus:ring-0"
+                  className="w-4 h-4 rounded text-[#4f46e5] border-[#cbd5e1] focus:ring-0"
                 />
-                <label htmlFor="headlessToggle" className="text-xs text-slate-300 font-medium">
+                <label htmlFor="headlessToggle" className="text-xs text-[#0f172a] font-medium">
                   Run Headless Browser (Background, no visible window)
                 </label>
               </div>
             </div>
 
             {/* Clear Scraped Results Option */}
-            <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h4 className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
-                  <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                <h4 className="text-xs font-bold text-[#b91c1c] flex items-center gap-1.5">
+                  <Trash2 className="w-3.5 h-3.5 text-[#ef4444]" />
                   <span>Clear All Scraped Results</span>
                 </h4>
-                <p className="text-[11px] text-slate-400 mt-0.5">
+                <p className="text-[11px] text-[#64748b] mt-0.5">
                   Deletes all scraped job postings from the database for this profile.
                 </p>
               </div>
@@ -353,18 +350,18 @@ export const SettingsPanel: React.FC = () => {
                 type="button"
                 onClick={handleClearAllJobs}
                 disabled={clearingJobs}
-                className="px-3.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 text-xs font-semibold transition-all shrink-0 self-start sm:self-auto disabled:opacity-50"
+                className="curator-btn-secondary px-3.5 py-1.5 text-xs font-semibold text-[#ef4444] border-rose-200 hover:bg-rose-100 disabled:opacity-50"
               >
                 {clearingJobs ? 'Clearing...' : 'Clear All Scraped Jobs'}
               </button>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-800 flex justify-end">
+          <div className="pt-4 border-t border-[#e2e8f0] flex justify-end">
             <button
               onClick={handleSaveSettings}
               disabled={saving}
-              className="flex items-center space-x-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/30 transition-all disabled:opacity-50"
+              className="curator-btn-primary px-5 py-2 text-xs font-semibold gap-1.5 disabled:opacity-50"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               <span>{saving ? 'Saving...' : 'Save Scraper Settings'}</span>
@@ -375,10 +372,10 @@ export const SettingsPanel: React.FC = () => {
 
       {/* TAB 2: Multi-Model AI Engine */}
       {activeSubTab === 'ai' && (
-        <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-6">
+        <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-6 text-[#0f172a]">
           <div>
-            <h3 className="text-sm font-bold text-slate-100">Multi-Model AI Configuration</h3>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <h3 className="font-display text-base font-bold text-[#0f172a]">Multi-Model AI Configuration</h3>
+            <p className="text-xs text-[#64748b] mt-0.5">
               Select your active LLM provider for JD analysis, ATS scoring, and bullet rewriting.
             </p>
           </div>
@@ -389,28 +386,28 @@ export const SettingsPanel: React.FC = () => {
               onClick={() => handleSelectAIProvider('gemini')}
               className={`p-4 rounded-xl border cursor-pointer transition-all ${
                 settings.activeAiProvider === 'gemini'
-                  ? 'bg-indigo-950/30 border-indigo-500 shadow-md'
-                  : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                  ? 'bg-indigo-50/70 border-[#4f46e5] shadow-sm'
+                  : 'bg-[#faf8ff] border-[#e2e8f0] hover:bg-white hover:border-[#cbd5e1]'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-100">Google Gemini</span>
+                <span className="text-xs font-bold text-[#0f172a]">Google Gemini</span>
                 {settings.activeAiProvider === 'gemini' && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-600 text-white">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#4f46e5] text-white">
                     Active
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 mt-2">
-                Primary Model: <strong className="text-slate-300">gemini-flash-latest</strong>
+              <p className="text-[11px] text-[#64748b] mt-2">
+                Primary Model: <strong className="text-[#0f172a]">gemini-flash-latest</strong>
               </p>
-              <div className="mt-3 flex items-center space-x-1.5 text-[11px]">
+              <div className="mt-3 flex items-center space-x-1.5 text-[11px] font-mono">
                 <div
                   className={`w-2 h-2 rounded-full ${
-                    aiStatus?.providers.gemini.connected ? 'bg-emerald-400' : 'bg-amber-400'
+                    aiStatus?.providers.gemini.connected ? 'bg-[#10b981]' : 'bg-[#f59e0b]'
                   }`}
                 />
-                <span className="text-slate-400">
+                <span className="text-[#64748b]">
                   {aiStatus?.providers.gemini.connected
                     ? `Connected (${aiStatus.providers.gemini.latencyMs}ms)`
                     : aiStatus?.providers.gemini.message}
@@ -423,29 +420,29 @@ export const SettingsPanel: React.FC = () => {
               onClick={() => handleSelectAIProvider('claude')}
               className={`p-4 rounded-xl border cursor-pointer transition-all ${
                 settings.activeAiProvider === 'claude'
-                  ? 'bg-indigo-950/30 border-indigo-500 shadow-md'
-                  : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                  ? 'bg-indigo-50/70 border-[#4f46e5] shadow-sm'
+                  : 'bg-[#faf8ff] border-[#e2e8f0] hover:bg-white hover:border-[#cbd5e1]'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-100">Anthropic Claude</span>
+                <span className="text-xs font-bold text-[#0f172a]">Anthropic Claude</span>
                 {settings.activeAiProvider === 'claude' && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-600 text-white">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#4f46e5] text-white">
                     Active
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 mt-2">
-                Primary Model: <strong className="text-slate-300">claude-3-5-sonnet</strong>
+              <p className="text-[11px] text-[#64748b] mt-2">
+                Primary Model: <strong className="text-[#0f172a]">claude-3-5-sonnet</strong>
               </p>
-              <div className="mt-3 flex items-center space-x-1.5 text-[11px]">
+              <div className="mt-3 flex items-center space-x-1.5 text-[11px] font-mono">
                 <div
                   className={`w-2 h-2 rounded-full ${
-                    aiStatus?.providers.claude.connected ? 'bg-emerald-400' : 'bg-slate-600'
+                    aiStatus?.providers.claude.connected ? 'bg-[#10b981]' : 'bg-[#cbd5e1]'
                   }`}
                 />
-                <span className="text-slate-400">
-                  {aiStatus?.providers.claude.configured ? 'Configured' : 'Optional (API Key in .env)'}
+                <span className="text-[#64748b]">
+                  {aiStatus?.providers.claude.configured ? 'Configured' : 'Optional'}
                 </span>
               </div>
             </div>
@@ -455,29 +452,29 @@ export const SettingsPanel: React.FC = () => {
               onClick={() => handleSelectAIProvider('openai')}
               className={`p-4 rounded-xl border cursor-pointer transition-all ${
                 settings.activeAiProvider === 'openai'
-                  ? 'bg-indigo-950/30 border-indigo-500 shadow-md'
-                  : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                  ? 'bg-indigo-50/70 border-[#4f46e5] shadow-sm'
+                  : 'bg-[#faf8ff] border-[#e2e8f0] hover:bg-white hover:border-[#cbd5e1]'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-100">OpenAI GPT</span>
+                <span className="text-xs font-bold text-[#0f172a]">OpenAI GPT</span>
                 {settings.activeAiProvider === 'openai' && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-600 text-white">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#4f46e5] text-white">
                     Active
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 mt-2">
-                Primary Model: <strong className="text-slate-300">gpt-4o</strong>
+              <p className="text-[11px] text-[#64748b] mt-2">
+                Primary Model: <strong className="text-[#0f172a]">gpt-4o</strong>
               </p>
-              <div className="mt-3 flex items-center space-x-1.5 text-[11px]">
+              <div className="mt-3 flex items-center space-x-1.5 text-[11px] font-mono">
                 <div
                   className={`w-2 h-2 rounded-full ${
-                    aiStatus?.providers.openai.connected ? 'bg-emerald-400' : 'bg-slate-600'
+                    aiStatus?.providers.openai.connected ? 'bg-[#10b981]' : 'bg-[#cbd5e1]'
                   }`}
                 />
-                <span className="text-slate-400">
-                  {aiStatus?.providers.openai.configured ? 'Configured' : 'Optional (API Key in .env)'}
+                <span className="text-[#64748b]">
+                  {aiStatus?.providers.openai.configured ? 'Configured' : 'Optional'}
                 </span>
               </div>
             </div>
@@ -487,17 +484,17 @@ export const SettingsPanel: React.FC = () => {
 
       {/* TAB 3: Global Resume Guidelines */}
       {activeSubTab === 'guidelines' && (
-        <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-6">
+        <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-6 text-[#0f172a]">
           <div>
-            <h3 className="text-sm font-bold text-slate-100">Learned Global Resume Guidelines</h3>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <h3 className="font-display text-base font-bold text-[#0f172a]">Learned Global Resume Guidelines</h3>
+            <p className="text-xs text-[#64748b] mt-0.5">
               These confirmed rules are automatically passed into every AI tailoring prompt to shape your resumes to your exact standards.
             </p>
           </div>
 
           {/* Add Guideline Form */}
-          <form onSubmit={handleAddGuideline} className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-            <h4 className="text-xs font-semibold text-slate-200">Confirm & Add New Global Rule</h4>
+          <form onSubmit={handleAddGuideline} className="p-4 rounded-lg bg-[#faf8ff] border border-[#e2e8f0] space-y-3">
+            <h4 className="text-xs font-semibold text-[#0f172a]">Confirm & Add New Global Rule</h4>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
               <input
                 type="text"
@@ -505,12 +502,12 @@ export const SettingsPanel: React.FC = () => {
                 placeholder="e.g. 'Never use passive voice; lead with revenue or percentage growth'"
                 value={newRule}
                 onChange={(e) => setNewRule(e.target.value)}
-                className="sm:col-span-3 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="sm:col-span-3 curator-input px-3 py-2 text-xs"
               />
               <select
                 value={newCategory}
                 onChange={(e) => setNewCategory(e.target.value)}
-                className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                className="curator-input px-3 py-2 text-xs"
               >
                 <option value="metrics">Metrics</option>
                 <option value="style">Style</option>
@@ -521,7 +518,7 @@ export const SettingsPanel: React.FC = () => {
             <div className="flex justify-end">
               <button
                 type="submit"
-                className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium"
+                className="curator-btn-primary px-3.5 py-1.5 text-xs font-semibold gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Confirm & Add Rule</span>
@@ -534,27 +531,27 @@ export const SettingsPanel: React.FC = () => {
             {guidelines.map((g) => (
               <div
                 key={g.id}
-                className="p-3.5 rounded-xl bg-slate-950 border border-slate-800/80 flex items-center justify-between space-x-3"
+                className="p-3.5 rounded-lg bg-[#faf8ff] border border-[#e2e8f0] flex items-center justify-between space-x-3"
               >
                 <div className="flex items-center space-x-3 min-w-0">
                   <input
                     type="checkbox"
                     checked={g.active}
                     onChange={(e) => handleToggleGuideline(g.id, e.target.checked)}
-                    className="w-4 h-4 rounded text-indigo-600 bg-slate-900 border-slate-700"
+                    className="w-4 h-4 rounded text-[#4f46e5] border-[#cbd5e1] focus:ring-0"
                   />
                   <div className="min-w-0">
-                    <p className={`text-xs ${g.active ? 'text-slate-200' : 'text-slate-500 line-through'}`}>
+                    <p className={`text-xs ${g.active ? 'text-[#0f172a] font-medium' : 'text-[#94a3b8] line-through'}`}>
                       {g.rule}
                     </p>
-                    <span className="text-[10px] font-mono uppercase text-indigo-400">{g.category}</span>
+                    <span className="text-[10px] font-mono uppercase text-[#4f46e5]">{g.category}</span>
                   </div>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => handleDeleteGuideline(g.id)}
-                  className="p-1.5 text-slate-500 hover:text-rose-400 hover:bg-slate-900 rounded transition-colors"
+                  className="p-1.5 text-[#94a3b8] hover:text-[#ef4444] hover:bg-rose-50 rounded transition-colors"
                   title="Remove rule"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -567,18 +564,18 @@ export const SettingsPanel: React.FC = () => {
 
       {/* TAB 4: LinkedIn Session */}
       {activeSubTab === 'session' && (
-        <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
-          <h3 className="text-sm font-bold text-slate-100">LinkedIn Cookie & Chrome Session</h3>
-          <p className="text-xs text-slate-400 leading-relaxed">
+        <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-4 text-[#0f172a]">
+          <h3 className="font-display text-base font-bold text-[#0f172a]">LinkedIn Cookie & Chrome Session</h3>
+          <p className="text-xs text-[#64748b] leading-relaxed">
             The scraper uses your local Chrome browser session cookies for headless automation. This is configured in Phase 2
             to guarantee zero password risk and prevent bot challenges.
           </p>
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
-            <div className="flex items-center space-x-2 text-xs text-emerald-400 font-semibold">
+          <div className="p-4 rounded-lg bg-[#faf8ff] border border-[#e2e8f0] space-y-2">
+            <div className="flex items-center space-x-2 text-xs text-[#10b981] font-semibold">
               <Check className="w-4 h-4" />
               <span>Headless Runner Strategy: Playwright Local Profile</span>
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-[#64748b]">
               In Phase 2, the runner links directly to your local Chrome User Data directory.
             </p>
           </div>

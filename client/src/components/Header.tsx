@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { api } from '../services/api';
 import { AIStatusResponse } from '../types';
 
@@ -35,29 +35,29 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle }) => {
   const isConnected = providerInfo?.connected;
 
   return (
-    <header className="h-16 border-b border-slate-800 bg-slate-900/60 backdrop-blur px-6 flex items-center justify-between shrink-0">
+    <header className="h-16 border-b border-[#e2e8f0] bg-white/90 backdrop-blur-md px-6 flex items-center justify-between shrink-0 z-20">
       <div>
-        <h2 className="text-base font-semibold text-slate-100">{title}</h2>
-        <p className="text-xs text-slate-400">{subtitle}</p>
+        <h2 className="font-display text-base font-bold text-[#0f172a] tracking-tight">{title}</h2>
+        <p className="text-xs text-[#475569]">{subtitle}</p>
       </div>
 
       <div className="flex items-center space-x-3">
-        {/* Dynamic AI Status Badge */}
+        {/* Dynamic AI Status Badge (Curator Studio pill) */}
         <div
-          className={`flex items-center space-x-2 px-3 py-1.5 rounded-full border text-xs font-medium transition-all ${
+          className={`flex items-center space-x-2 px-3 py-1.5 rounded-full border text-xs font-mono font-medium transition-all shadow-sm ${
             isConnected
-              ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-400 shadow-sm shadow-emerald-950/30'
+              ? 'bg-[#ecfdf5] border-[#a7f3d0] text-[#065f46]'
               : providerInfo?.configured
-              ? 'bg-amber-950/40 border-amber-500/40 text-amber-400'
-              : 'bg-rose-950/40 border-rose-500/40 text-rose-400'
+              ? 'bg-[#fef3c7] border-[#fde68a] text-[#92400e]'
+              : 'bg-[#fef2f2] border-[#fecaca] text-[#991b1b]'
           }`}
         >
           {loading ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-400" />
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#64748b]" />
           ) : isConnected ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#10b981]" />
           ) : (
-            <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+            <AlertCircle className="w-3.5 h-3.5 text-[#f59e0b]" />
           )}
 
           <span>
@@ -65,7 +65,7 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle }) => {
             {isConnected ? (
               <span>
                 Connected{' '}
-                <span className="opacity-70 text-[11px]">
+                <span className="opacity-75 text-[11px]">
                   ({providerInfo?.model} {providerInfo?.latencyMs ? `• ${providerInfo.latencyMs}ms` : ''})
                 </span>
               </span>
@@ -80,7 +80,7 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle }) => {
         <button
           onClick={fetchStatus}
           title="Refresh AI Connection"
-          className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors"
+          className="p-1.5 rounded-lg hover:bg-[#f1f5f9] text-[#64748b] hover:text-[#0f172a] border border-transparent hover:border-[#e2e8f0] transition-colors"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
         </button>

@@ -67,8 +67,13 @@ export async function generateTailoredResume(options: {
   if (!job) throw new Error(`Job not found with ID: ${jobId}`);
 
   let masterResume = masterResumeId
-    ? await prisma.masterResume.findUnique({ where: { id: masterResumeId } })
-    : await prisma.masterResume.findFirst({ orderBy: { updatedAt: 'desc' } });
+    ? (await prisma.masterResume.findUnique({ where: { id: masterResumeId } })) ||
+      (await prisma.masterResume.findFirst({ where: { profileId: masterResumeId } }))
+    : await prisma.masterResume.findFirst({ where: { profileId: 'default' } });
+
+  if (!masterResume) {
+    masterResume = await prisma.masterResume.findFirst({ orderBy: { createdAt: 'asc' } });
+  }
 
   if (!masterResume) throw new Error('No master resume found. Please initialize master resume profile.');
 

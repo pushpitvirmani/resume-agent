@@ -5,25 +5,34 @@ import {
   Check,
   AlertCircle,
   Loader2,
-  Sparkles,
-  Tag,
   X,
-  Plus,
   User,
   ChevronRight,
-  ShieldAlert,
   Layers
 } from 'lucide-react';
 import { api } from '../services/api';
-import { ResumeProfile, SkillCategory, EducationItem, ProfileItem } from '../types';
+import { ResumeProfile, ProfileItem } from '../types';
 import { ResumeUploadDropzone } from './ResumeUploadDropzone';
 import { ExperienceEditor } from './ExperienceEditor';
 import { ProfileModal } from './ProfileModal';
 
-export const MasterResumeEditor: React.FC = () => {
+interface MasterResumeEditorProps {
+  activeProfileId?: string;
+  onProfileChange?: (id: string) => void;
+}
+
+export const MasterResumeEditor: React.FC<MasterResumeEditorProps> = ({
+  activeProfileId: controlledProfileId,
+  onProfileChange,
+}) => {
   // Profiles state
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
-  const [activeProfileId, setActiveProfileId] = useState<string>('default');
+  const [internalProfileId, setInternalProfileId] = useState<string>('default');
+  const activeProfileId = controlledProfileId ?? internalProfileId;
+  const setActiveProfileId = (id: string) => {
+    setInternalProfileId(id);
+    onProfileChange?.(id);
+  };
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
 
   // Resume data state
@@ -96,7 +105,7 @@ export const MasterResumeEditor: React.FC = () => {
     }
     try {
       setSaving(true);
-      const res = await api.resetResumeSeed();
+      const res = await api.resetResumeSeed(activeProfileId);
       setProfile(res.profile);
       setToast({ type: 'success', message: 'Master resume reset to default profile' });
       setTimeout(() => setToast(null), 4000);
@@ -126,7 +135,7 @@ export const MasterResumeEditor: React.FC = () => {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-96">
-        <Loader2 className="w-8 h-8 text-indigo-400 animate-spin" />
+        <Loader2 className="w-8 h-8 text-[#4f46e5] animate-spin" />
       </div>
     );
   }
@@ -135,27 +144,27 @@ export const MasterResumeEditor: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-20">
-      {/* Multi-Profile Selector Banner */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+      {/* Multi-Profile Selector Banner (Curator Card) */}
+      <div className="bg-white border border-[#e2e8f0] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-curator-card text-[#0f172a]">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-lg bg-indigo-600/20 text-indigo-400 border border-indigo-500/30">
+          <div className="p-2.5 rounded-lg bg-indigo-50 text-[#4f46e5] border border-indigo-200">
             <User className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs uppercase font-bold tracking-wider text-slate-400">
+              <span className="text-[11px] font-mono uppercase font-bold tracking-wider text-[#64748b]">
                 Active Profile Master Resume
               </span>
               {activeProfile?.isDefault && (
-                <span className="px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 text-[10px] font-semibold">
+                <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#4f46e5] border border-indigo-200 text-[10px] font-mono font-semibold">
                   Default (Pushpit Virmani)
                 </span>
               )}
             </div>
-            <h2 className="text-base font-bold text-white">
+            <h2 className="font-display text-base font-bold text-[#0f172a]">
               {activeProfile ? activeProfile.name : 'Pushpit Virmani'}
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[#64748b]">
               All modifications & rules are strictly isolated to this profile.
             </p>
           </div>
@@ -164,26 +173,26 @@ export const MasterResumeEditor: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowProfileModal(true)}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-all shadow-sm group"
+          className="curator-btn-secondary px-3.5 py-2 text-xs font-semibold gap-2 shadow-sm group"
         >
-          <Layers className="w-4 h-4 text-indigo-400" />
+          <Layers className="w-4 h-4 text-[#4f46e5]" />
           <span>Switch or Create Profile</span>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:translate-x-0.5 transition-transform" />
+          <ChevronRight className="w-3.5 h-3.5 text-[#94a3b8] group-hover:translate-x-0.5 transition-transform" />
         </button>
       </div>
 
-      {/* Upload Dropzone Header (Isolated to active profile) */}
+      {/* Upload Dropzone Header */}
       <ResumeUploadDropzone
         profileId={activeProfileId}
         onUploadComplete={(newProfile) => setProfile(newProfile)}
       />
 
-      {/* Floating Save Action Bar */}
-      <div className="sticky top-2 z-20 bg-slate-900/90 backdrop-blur border border-slate-700/80 rounded-xl p-3.5 shadow-xl flex items-center justify-between">
+      {/* Sticky Floating Save Action Bar (Level 3 Glassmorphism) */}
+      <div className="sticky top-2 z-20 curator-toolbar p-3.5 flex items-center justify-between">
         <div className="flex items-center space-x-3">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-xs text-slate-300 font-medium">
-            Editing Profile: <strong className="text-slate-100">{profile.name}</strong>
+          <div className="w-2.5 h-2.5 rounded-full bg-[#10b981] animate-pulse" />
+          <span className="text-xs text-[#475569] font-medium">
+            Editing Profile: <strong className="text-[#0f172a]">{profile.name}</strong>
           </span>
         </div>
 
@@ -191,16 +200,16 @@ export const MasterResumeEditor: React.FC = () => {
           <button
             type="button"
             onClick={handleResetSeed}
-            className="flex items-center space-x-1 px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-xs font-medium transition-colors"
+            className="curator-btn-secondary px-3 py-1.5 text-xs text-[#64748b] gap-1"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset to Pushpit Default</span>
+            <span>Reset to Default</span>
           </button>
           <button
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center space-x-1.5 px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-600/30 transition-all disabled:opacity-50"
+            className="curator-btn-primary px-4 py-1.5 text-xs font-semibold gap-1.5 disabled:opacity-50"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             <span>{saving ? 'Saving...' : 'Save Master Resume'}</span>
@@ -210,94 +219,94 @@ export const MasterResumeEditor: React.FC = () => {
 
       {toast && (
         <div
-          className={`p-3.5 rounded-xl text-xs flex items-center space-x-2 shadow-lg ${
+          className={`p-3.5 rounded-lg text-xs font-mono flex items-center space-x-2 shadow-sm ${
             toast.type === 'success'
-              ? 'bg-emerald-950/80 border border-emerald-500/50 text-emerald-200'
-              : 'bg-rose-950/80 border border-rose-500/50 text-rose-200'
+              ? 'bg-[#ecfdf5] border border-[#a7f3d0] text-[#065f46]'
+              : 'bg-[#fef2f2] border border-[#fecaca] text-[#991b1b]'
           }`}
         >
           {toast.type === 'success' ? (
-            <Check className="w-4 h-4 text-emerald-400" />
+            <Check className="w-4 h-4 text-[#10b981]" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400" />
+            <AlertCircle className="w-4 h-4 text-[#ef4444]" />
           )}
           <span>{toast.message}</span>
         </div>
       )}
 
-      {/* Personal Info Card */}
-      <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
-        <h3 className="text-sm font-semibold text-slate-200">Personal & Contact Details</h3>
+      {/* Personal Info Card (Curator Card) */}
+      <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-4 text-[#0f172a]">
+        <h3 className="font-display text-sm font-bold text-[#0f172a]">Personal & Contact Details</h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           <div>
-            <label className="text-[11px] font-semibold text-slate-400">Full Name</label>
+            <label className="text-xs font-semibold text-[#0f172a]">Full Name</label>
             <input
               type="text"
               value={profile.name}
               onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-              className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              className="w-full mt-1 curator-input px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="text-[11px] font-semibold text-slate-400">Email Address</label>
+            <label className="text-xs font-semibold text-[#0f172a]">Email Address</label>
             <input
               type="email"
               value={profile.email}
               onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-              className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              className="w-full mt-1 curator-input px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="text-[11px] font-semibold text-slate-400">Phone</label>
+            <label className="text-xs font-semibold text-[#0f172a]">Phone</label>
             <input
               type="text"
               value={profile.phone || ''}
               onChange={(e) => setProfile({ ...profile, phone: e.target.value })}
-              className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              className="w-full mt-1 curator-input px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="text-[11px] font-semibold text-slate-400">Location</label>
+            <label className="text-xs font-semibold text-[#0f172a]">Location</label>
             <input
               type="text"
               value={profile.location || ''}
               onChange={(e) => setProfile({ ...profile, location: e.target.value })}
-              className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              className="w-full mt-1 curator-input px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="text-[11px] font-semibold text-slate-400">LinkedIn URL</label>
+            <label className="text-xs font-semibold text-[#0f172a]">LinkedIn URL</label>
             <input
               type="text"
               value={profile.linkedinUrl || ''}
               onChange={(e) => setProfile({ ...profile, linkedinUrl: e.target.value })}
-              className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              className="w-full mt-1 curator-input px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="text-[11px] font-semibold text-slate-400">Portfolio / Website</label>
+            <label className="text-xs font-semibold text-[#0f172a]">Portfolio / Website</label>
             <input
               type="text"
               value={profile.portfolioUrl || ''}
               onChange={(e) => setProfile({ ...profile, portfolioUrl: e.target.value })}
-              className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+              className="w-full mt-1 curator-input px-3 py-2 text-xs"
             />
           </div>
         </div>
 
         <div>
-          <label className="text-[11px] font-semibold text-slate-400">Professional Summary</label>
+          <label className="text-xs font-semibold text-[#0f172a]">Professional Summary</label>
           <textarea
             rows={3}
             value={profile.summary}
             onChange={(e) => setProfile({ ...profile, summary: e.target.value })}
-            className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 leading-relaxed"
+            className="w-full mt-1 curator-input p-3 text-xs leading-relaxed"
           />
         </div>
       </div>
 
-      {/* Experience Section with Rich Word-Bolding Bullet Editor */}
-      <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800">
+      {/* Experience Section */}
+      <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card text-[#0f172a]">
         <ExperienceEditor
           experience={profile.experience}
           onChange={(newExp) => setProfile({ ...profile, experience: newExp })}
@@ -305,11 +314,11 @@ export const MasterResumeEditor: React.FC = () => {
       </div>
 
       {/* Skills Section */}
-      <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
-        <h3 className="text-sm font-semibold text-slate-200">Categorized Skills</h3>
+      <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-4 text-[#0f172a]">
+        <h3 className="font-display text-sm font-bold text-[#0f172a]">Categorized Skills</h3>
         <div className="space-y-4">
           {profile.skills.map((cat, catIdx) => (
-            <div key={catIdx} className="p-3.5 bg-slate-950/60 border border-slate-800/80 rounded-xl space-y-2">
+            <div key={catIdx} className="p-4 bg-[#faf8ff] border border-[#e2e8f0] rounded-lg space-y-2">
               <div className="flex items-center justify-between">
                 <input
                   type="text"
@@ -319,7 +328,7 @@ export const MasterResumeEditor: React.FC = () => {
                     updated[catIdx].category = e.target.value;
                     setProfile({ ...profile, skills: updated });
                   }}
-                  className="bg-transparent font-semibold text-xs text-slate-200 border-b border-transparent hover:border-slate-700 focus:border-indigo-500 focus:outline-none px-1 py-0.5"
+                  className="bg-transparent font-bold text-xs text-[#0f172a] border-b border-transparent hover:border-[#cbd5e1] focus:border-[#4f46e5] focus:outline-none px-1 py-0.5"
                 />
               </div>
 
@@ -327,13 +336,13 @@ export const MasterResumeEditor: React.FC = () => {
                 {cat.skills.map((skill, sIdx) => (
                   <span
                     key={sIdx}
-                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-700 text-xs text-slate-300 group"
+                    className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md bg-white border border-[#e2e8f0] text-xs text-[#0f172a] shadow-sm group"
                   >
                     <span>{skill}</span>
                     <button
                       type="button"
                       onClick={() => handleRemoveSkillTag(catIdx, sIdx)}
-                      className="text-slate-500 group-hover:text-rose-400 transition-colors ml-1"
+                      className="text-[#94a3b8] group-hover:text-[#ef4444] transition-colors ml-1"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -349,7 +358,7 @@ export const MasterResumeEditor: React.FC = () => {
                       e.currentTarget.value = '';
                     }
                   }}
-                  className="px-2 py-1 rounded-md bg-slate-950 border border-slate-800 text-xs text-slate-300 placeholder-slate-600 focus:outline-none focus:border-indigo-500 w-32"
+                  className="px-2.5 py-1 rounded-md bg-white border border-[#e2e8f0] text-xs text-[#0f172a] placeholder-[#94a3b8] focus:outline-none focus:border-[#4f46e5] w-36 shadow-sm"
                 />
               </div>
             </div>
@@ -358,13 +367,13 @@ export const MasterResumeEditor: React.FC = () => {
       </div>
 
       {/* Education Section */}
-      <div className="p-5 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
-        <h3 className="text-sm font-semibold text-slate-200">Education</h3>
+      <div className="p-6 rounded-xl bg-white border border-[#e2e8f0] shadow-curator-card space-y-4 text-[#0f172a]">
+        <h3 className="font-display text-sm font-bold text-[#0f172a]">Education</h3>
         <div className="space-y-3">
           {profile.education.map((edu, eIdx) => (
-            <div key={edu.id || eIdx} className="p-4 bg-slate-950/60 border border-slate-800/80 rounded-xl grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div key={edu.id || eIdx} className="p-4 bg-[#faf8ff] border border-[#e2e8f0] rounded-lg grid grid-cols-1 md:grid-cols-4 gap-3">
               <div>
-                <label className="text-[11px] font-semibold text-slate-400">Institution</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Institution</label>
                 <input
                   type="text"
                   value={edu.institution}
@@ -373,11 +382,11 @@ export const MasterResumeEditor: React.FC = () => {
                     updated[eIdx].institution = e.target.value;
                     setProfile({ ...profile, education: updated });
                   }}
-                  className="w-full mt-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                  className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-semibold text-slate-400">Degree</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Degree</label>
                 <input
                   type="text"
                   value={edu.degree}
@@ -386,11 +395,11 @@ export const MasterResumeEditor: React.FC = () => {
                     updated[eIdx].degree = e.target.value;
                     setProfile({ ...profile, education: updated });
                   }}
-                  className="w-full mt-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                  className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-semibold text-slate-400">Field of Study</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Field of Study</label>
                 <input
                   type="text"
                   value={edu.fieldOfStudy}
@@ -399,11 +408,11 @@ export const MasterResumeEditor: React.FC = () => {
                     updated[eIdx].fieldOfStudy = e.target.value;
                     setProfile({ ...profile, education: updated });
                   }}
-                  className="w-full mt-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                  className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-semibold text-slate-400">Year / Honors</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Year / Honors</label>
                 <input
                   type="text"
                   value={edu.graduationYear}
@@ -412,7 +421,7 @@ export const MasterResumeEditor: React.FC = () => {
                     updated[eIdx].graduationYear = e.target.value;
                     setProfile({ ...profile, education: updated });
                   }}
-                  className="w-full mt-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200"
+                  className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                 />
               </div>
             </div>

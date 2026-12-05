@@ -47,16 +47,38 @@ function formatResumeResponse(record: any): MasterResumeProfile {
 // GET /api/resume
 router.get('/', async (req, res) => {
   try {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     const profileId = (req.query.profileId as string) || 'default';
     let resume = await prisma.masterResume.findFirst({
       where: { profileId }
     });
     
-    if (!resume) {
-      // Fallback to default
-      resume = await prisma.masterResume.findFirst({
+    if (!resume && profileId !== 'default') {
+      // Clone default master resume into this profile if its row was missing
+      const defaultMaster = await prisma.masterResume.findFirst({
         where: { profileId: 'default' }
       }) || await prisma.masterResume.findFirst();
+
+      if (defaultMaster) {
+        resume = await prisma.masterResume.create({
+          data: {
+            profileId,
+            name: defaultMaster.name,
+            email: defaultMaster.email,
+            phone: defaultMaster.phone,
+            location: defaultMaster.location,
+            linkedinUrl: defaultMaster.linkedinUrl,
+            portfolioUrl: defaultMaster.portfolioUrl,
+            summary: defaultMaster.summary,
+            experience: defaultMaster.experience,
+            projects: defaultMaster.projects,
+            skills: defaultMaster.skills,
+            education: defaultMaster.education,
+            certifications: defaultMaster.certifications,
+            styling: defaultMaster.styling,
+          }
+        });
+      }
     }
 
     if (!resume) {
@@ -102,10 +124,16 @@ router.put('/', async (req, res) => {
     }
 
     const data = parseResult.data;
-    const profileId = (req.body.profileId as string) || (req.query.profileId as string) || 'default';
-    const existing = data.id
-      ? await prisma.masterResume.findUnique({ where: { id: data.id } })
-      : await prisma.masterResume.findFirst({ where: { profileId } });
+    const explicitProfileId = (req.body.profileId as string) || (req.query.profileId as string);
+    const profileId = explicitProfileId || 'default';
+
+    // Always scope lookup strictly by profileId when provided so a cloned/stale data.id
+    // from another profile can NEVER overwrite the default profile's MasterResume
+    const existing = explicitProfileId
+      ? await prisma.masterResume.findFirst({ where: { profileId: explicitProfileId } })
+      : data.id
+        ? await prisma.masterResume.findUnique({ where: { id: data.id } })
+        : await prisma.masterResume.findFirst({ where: { profileId: 'default' } });
 
     const stylingStr = data.styling ? JSON.stringify(data.styling) : (existing?.styling || null);
 
@@ -162,12 +190,13 @@ router.put('/', async (req, res) => {
 // POST /api/resume/seed
 router.post('/seed', async (req, res) => {
   try {
+    const profileId = (req.body?.profileId as string) || (req.query.profileId as string) || 'default';
     const masterResumePath = path.resolve(__dirname, '../../../.gsd/MASTER_RESUME.json');
     if (!fs.existsSync(masterResumePath)) {
       return res.status(404).json({ error: '.gsd/MASTER_RESUME.json not found' });
     }
     const defaultData = JSON.parse(fs.readFileSync(masterResumePath, 'utf8'));
-    const existing = await prisma.masterResume.findFirst();
+    const existing = await prisma.masterResume.findFirst({ where: { profileId } });
 
     let seeded;
     if (existing) {
@@ -191,6 +220,7 @@ router.post('/seed', async (req, res) => {
     } else {
       seeded = await prisma.masterResume.create({
         data: {
+          profileId,
           name: defaultData.name,
           email: defaultData.email,
           phone: defaultData.phone || '',
@@ -254,7 +284,8 @@ router.post('/upload', upload.single('resume'), async (req, res) => {
     const linkedinMatch = extractedText.match(/linkedin\.com\/in\/[a-zA-Z0-9_-]+/);
     const linkedinUrl = linkedinMatch ? `https://${linkedinMatch[0]}` : '';
 
-    const existing = await prisma.masterResume.findFirst();
+    const profileId = (req.query.profileId as string) || (req.body?.profileId as string) || 'default';
+    const existing = await prisma.masterResume.findFirst({ where: { profileId } });
     const currentProfile: MasterResumeProfile = existing ? formatResumeResponse(existing) : {
       name,
       email,
@@ -296,6 +327,7 @@ router.post('/upload', upload.single('resume'), async (req, res) => {
     } else {
       saved = await prisma.masterResume.create({
         data: {
+          profileId,
           name: updatedProfile.name,
           email: updatedProfile.email,
           phone: updatedProfile.phone,

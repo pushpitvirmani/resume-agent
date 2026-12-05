@@ -51,6 +51,7 @@ interface TailorStudioProps {
 // Strictly verified working models for this API key (zero 403/429/404 errors)
 const WORKING_GEMINI_MODELS = [
   { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', badge: 'Ultra Fast & High Quota (Recommended Default)', icon: '⚡' },
+  { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen', badge: 'Next-Gen Frontier', icon: '🧪' },
   { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite', badge: 'High Quota Stable', icon: '⚡' },
   { id: 'gemini-3-flash-preview', name: 'Gemini 3.0 Flash Preview', badge: 'Next-Gen Speed', icon: '✨' },
   { id: 'gemini-flash-lite-latest', name: 'Gemini Flash-Lite Latest', badge: 'Continuous Release', icon: '🚀' },
@@ -280,15 +281,16 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
   const handleSelectBaselineResume = async (profId: string) => {
     setSelectedBaselineResumeId(profId);
     try {
-      const baseResume = await api.getResume(profId === 'master' ? 'default' : profId);
+      const targetProfId = profId === 'master' ? 'default' : profId;
+      const baseResume = await api.getResume(targetProfId);
       setMasterResume(baseResume);
-      setToastMessage(`Switched baseline resume to: "${baseResume.name}"`);
+      const selectedProfObj = profiles.find((p) => p.id === targetProfId);
+      setToastMessage(`Switched baseline resume to: "${selectedProfObj?.name || baseResume.name}"`);
       setTimeout(() => setToastMessage(null), 3000);
 
-      // Rebuild left side reflecting selected baseline resume
-      if (editableContent) {
-        setEditableContent(buildInitialLeftContent(baseResume, recommendedContent, appliedMap));
-      }
+      // Reset stale appliedMap overrides and rebuild left pane strictly from the selected profile's saved resume
+      setAppliedMap({});
+      setEditableContent(buildInitialLeftContent(baseResume, recommendedContent, {}));
     } catch (e) {
       console.error('Failed to switch baseline resume:', e);
     }
@@ -341,7 +343,9 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
     if (!selectedJobId) return;
     try {
       setTailoring(true);
-      const res = await api.tailorResume(selectedJobId, undefined, selectedModel);
+      const targetMasterId =
+        selectedBaselineResumeId === 'master' ? masterResume?.id : masterResume?.id || selectedBaselineResumeId;
+      const res = await api.tailorResume(selectedJobId, targetMasterId, selectedModel);
       setTailoredResume(res.tailoredResume);
       setRecommendedContent(res.tailoredResume.content);
       setAppliedMap({}); // Fresh AI recommendations - nothing applied to left side yet
@@ -361,14 +365,44 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
     }
   };
 
-  // Save In-place Edits & Persist Recalculated ATS Score
+  // Save In-place Edits & Persist Recalculated ATS Score (and sync to selected non-default profile's Master Resume)
   const handleSaveInPlaceEdits = async () => {
-    if (!tailoredResume || !editableContent) return;
+    if (!editableContent) return;
     try {
       setSavingEdit(true);
-      const newScore = dynamicAts?.score || tailoredResume.atsScore;
-      const res = await api.updateTailoredResume(tailoredResume.id, editableContent, newScore);
-      setTailoredResume(res.tailoredResume);
+
+      if (tailoredResume) {
+        const newScore = dynamicAts?.score || tailoredResume.atsScore;
+        const res = await api.updateTailoredResume(tailoredResume.id, editableContent, newScore);
+        setTailoredResume(res.tailoredResume);
+      }
+
+      // If a specific non-default profile is selected in Baseline Resume, persist edits directly to that profile's Master Resume
+      if (
+        masterResume &&
+        selectedBaselineResumeId !== 'master' &&
+        selectedBaselineResumeId !== 'default'
+      ) {
+        const updatedProfileResume: ResumeProfile = {
+          ...masterResume,
+          summary: editableContent.summary,
+          experience: masterResume.experience.map((mExp, mIdx) => {
+            const matchingTailored = editableContent.experience[mIdx];
+            if (!matchingTailored) return mExp;
+            return {
+              ...mExp,
+              bullets: matchingTailored.bullets.map((b) =>
+                typeof b === 'string' ? b : b.tailored || b.original
+              ),
+            };
+          }),
+          skills: editableContent.skills,
+        };
+        const savedProf = await api.updateResume(updatedProfileResume, selectedBaselineResumeId);
+        setMasterResume(savedProf.profile);
+      }
+
+      setHasUnsavedChanges(false);
       setToastMessage('Changes and updated ATS score saved in current resume!');
       setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
@@ -587,10 +621,11 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
       setSavingNewResume(true);
       const createdProf = await api.createProfile(newResumeName.trim(), newResumeDesc.trim());
 
-      // Update its cloned master resume with current tailored content
+      // Update its cloned master resume with current tailored content (keep candidate header name clean)
+      const { id: _ignoreId, ...baseMaster } = masterResume;
       const customProfileResume: ResumeProfile = {
-        ...masterResume,
-        name: `${masterResume.name} (${newResumeName.trim()})`,
+        ...baseMaster,
+        name: masterResume.name,
         summary: editableContent.summary,
         experience: masterResume.experience.map((mExp, mIdx) => {
           const matchingTailored = editableContent.experience[mIdx];
@@ -605,7 +640,9 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
         skills: editableContent.skills,
       };
 
-      await api.updateResume(customProfileResume, createdProf.id);
+      const savedNewProfResume = await api.updateResume(customProfileResume, createdProf.id);
+      setSelectedBaselineResumeId(createdProf.id);
+      setMasterResume(savedNewProfResume.profile);
 
       // Also persist to current tailored resume record if exists
       if (tailoredResume) {
@@ -725,7 +762,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
       )}
 
       {/* Header Bar: Job Selector, JD Popup Button, Baseline Resume Selector, Verified Gemini Models */}
-      <header className="p-4 rounded-2xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+      <header className="p-4 rounded-2xl bg-white border border-[#e2e8f0] shadow-curator-card flex flex-wrap items-center justify-between gap-4 shadow-xl">
         {/* Job Selector & View JD Popup Icon */}
         <div className="flex items-center gap-3 flex-1 min-w-[300px]">
           <div className="p-2.5 bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 rounded-xl shrink-0">
@@ -733,7 +770,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between mb-1">
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              <label className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider">
                 Target Job Posting
               </label>
               {currentJob && (
@@ -752,39 +789,39 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
               <select
                 value={selectedJobId}
                 onChange={(e) => handleSelectJob(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-100 focus:outline-none focus:border-indigo-500 appearance-none pr-8 truncate"
+                className="w-full bg-white border border-[#e2e8f0] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] focus:ring-2 focus:ring-indigo-100 appearance-none pr-8 truncate shadow-sm cursor-pointer"
               >
                 {jobs.map((j) => (
-                  <option key={j.id} value={j.id}>
+                  <option key={j.id} value={j.id} className="bg-white text-[#0f172a]">
                     {j.company} — {j.title} ({j.location})
                   </option>
                 ))}
               </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+              <ChevronDown className="w-3.5 h-3.5 text-[#64748b] absolute right-2.5 top-2.5 pointer-events-none" />
             </div>
           </div>
         </div>
 
         {/* Baseline Resume Selector (Select which resume to edit for each JD) */}
-        <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800 min-w-[210px]">
-          <Layers className="w-4 h-4 text-indigo-400 shrink-0" />
+        <div className="flex items-center gap-2 bg-[#faf8ff] px-3 py-1.5 rounded-lg border border-[#e2e8f0] min-w-[210px] shadow-sm">
+          <Layers className="w-4 h-4 text-[#4f46e5] shrink-0" />
           <div className="flex-1 min-w-0 text-left">
-            <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+            <label className="block text-[9px] font-mono font-bold text-[#64748b] uppercase tracking-wider">
               Baseline Resume
             </label>
             <select
               value={selectedBaselineResumeId}
               onChange={(e) => handleSelectBaselineResume(e.target.value)}
-              className="w-full bg-transparent text-xs font-semibold text-slate-200 focus:outline-none cursor-pointer pr-1 truncate"
+              className="w-full bg-transparent text-xs font-semibold text-[#0f172a] focus:outline-none cursor-pointer pr-1 truncate"
               title="Select which baseline master profile to use for tailoring"
             >
-              <option value="master" className="bg-slate-900 text-slate-200">
+              <option value="master" className="bg-white text-[#0f172a]">
                 Master Resume (Pushpit Virmani)
               </option>
               {profiles
                 .filter((p) => !p.isDefault)
                 .map((p) => (
-                  <option key={p.id} value={p.id} className="bg-slate-900 text-slate-200">
+                  <option key={p.id} value={p.id} className="bg-white text-[#0f172a]">
                     Profile: {p.name}
                   </option>
                 ))}
@@ -793,20 +830,20 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
         </div>
 
         {/* Verified Working Gemini Model Switcher */}
-        <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800">
-          <Cpu className="w-4 h-4 text-purple-400 shrink-0" />
+        <div className="flex items-center gap-2 bg-[#faf8ff] px-3 py-1.5 rounded-lg border border-[#e2e8f0] shadow-sm">
+          <Cpu className="w-4 h-4 text-[#8b5cf6] shrink-0" />
           <div className="text-left">
-            <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+            <label className="block text-[9px] font-mono font-bold text-[#64748b] uppercase tracking-wider">
               Gemini Model
             </label>
             <select
               value={selectedModel}
               onChange={(e) => setSelectedModel(e.target.value)}
-              className="bg-transparent text-xs font-bold text-purple-200 focus:outline-none cursor-pointer pr-2"
+              className="bg-transparent text-xs font-semibold text-[#8b5cf6] focus:outline-none cursor-pointer pr-2"
               title="Verified usable Gemini models for your account"
             >
               {WORKING_GEMINI_MODELS.map((m) => (
-                <option key={m.id} value={m.id} className="bg-slate-900 text-slate-200">
+                <option key={m.id} value={m.id} className="bg-white text-[#0f172a]">
                   {m.icon} {m.name} ({m.badge})
                 </option>
               ))}
@@ -817,25 +854,25 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
         {/* Real-Time Dynamic ATS Score Badge */}
         {dynamicAts && (
           <div
-            className="flex items-center gap-3 bg-gradient-to-r from-emerald-950/60 to-slate-900 border border-emerald-500/40 px-3.5 py-1.5 rounded-xl shadow-inner"
+            className="flex items-center gap-3 bg-[#ecfdf5] border border-[#a7f3d0] px-3.5 py-1.5 rounded-xl shadow-inner"
             title={`Keywords: ${dynamicAts.matchedKeywords.length} matched | Metrics: ${dynamicAts.metricPercentage}% bullets | Power Verbs: ${dynamicAts.powerVerbCount}`}
           >
             <div className="text-center">
               <div className="text-[9px] uppercase font-bold text-emerald-400 tracking-wider">
                 Live ATS Match
               </div>
-              <div className="text-lg font-black text-emerald-300 leading-none flex items-center gap-1">
+              <div className="text-lg font-black text-[#065f46] leading-none flex items-center gap-1">
                 <span>{dynamicAts.score}%</span>
                 <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
               </div>
             </div>
-            <div className="h-6 w-px bg-slate-800" />
-            <div className="text-[10px] text-slate-400 space-y-0.5">
+            <div className="h-6 w-px bg-[#e2e8f0]" />
+            <div className="text-[10px] text-[#64748b] space-y-0.5">
               <div>
-                <strong className="text-slate-200">{dynamicAts.matchedKeywords.length}</strong> keywords
+                <strong className="text-[#0f172a]">{dynamicAts.matchedKeywords.length}</strong> keywords
               </div>
               <div>
-                <strong className="text-slate-200">{dynamicAts.metricPercentage}%</strong> quantified
+                <strong className="text-[#0f172a]">{dynamicAts.metricPercentage}%</strong> quantified
               </div>
             </div>
           </div>
@@ -875,7 +912,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
               <button
                 onClick={handleExportDocx}
                 disabled={exportingDocx}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold shadow-sm transition-all disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-[#f8f9fa] border border-[#e2e8f0] text-[#0f172a] border border-slate-700 text-xs font-semibold shadow-sm transition-all disabled:opacity-50"
                 title="Download tailored Word document (.docx)"
               >
                 {exportingDocx ? (
@@ -892,10 +929,10 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
       {/* No Tailored Resume State */}
       {!tailoredResume && !tailoring && (
-        <div className="p-12 text-center rounded-2xl bg-slate-900/40 border border-dashed border-slate-800 space-y-3">
+        <div className="p-12 text-center rounded-xl bg-white border border-dashed border-[#cbd5e1] space-y-3 shadow-curator-card">
           <Sparkles className="w-10 h-10 text-indigo-400 mx-auto" />
-          <h3 className="text-base font-bold text-white">No Tailored Resume Generated Yet</h3>
-          <p className="text-xs text-slate-400 max-w-md mx-auto">
+          <h3 className="font-display text-base font-bold text-[#0f172a]">No Tailored Resume Generated Yet</h3>
+          <p className="text-xs text-[#64748b] max-w-md mx-auto">
             Click <strong>"Tailor with AI"</strong> above to analyze{' '}
             <strong>{currentJob?.company}</strong>'s saved job description and generate side-by-side recommended changes.
           </p>
@@ -906,11 +943,11 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
       {tailoredResume && editableContent && (
         <div className="space-y-4">
           {/* Action CTAs Banner: Single Combined Dropdown CTA */}
-          <div className="bg-slate-900/90 border border-indigo-500/30 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-md">
+          <div className="bg-white border border-[#e2e8f0] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-curator-card">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="text-xs font-semibold text-slate-200">
-                Tailored for: <strong className="text-white">{currentJob?.company} — {currentJob?.title}</strong>
+              <span className="text-xs font-semibold text-[#0f172a]">
+                Tailored for: <strong className="text-[#0f172a]">{currentJob?.company} — {currentJob?.title}</strong>
               </span>
               {hasUnsavedChanges && (
                 <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold flex items-center gap-1 animate-pulse">
@@ -955,7 +992,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
               </button>
 
               {showCtaDropdown && (
-                <div className="absolute right-0 top-full mt-1.5 w-72 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-1.5 z-40 space-y-1 animate-in fade-in zoom-in-95">
+                <div className="absolute right-0 top-full mt-1.5 w-72 bg-white border border-[#e2e8f0] rounded-xl shadow-curator-float p-1.5 z-40 space-y-1 animate-in fade-in zoom-in-95">
                   <button
                     type="button"
                     onClick={() => {
@@ -963,21 +1000,21 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       setShowCtaDropdown(false);
                       handleOpenSaveNewResumeModal();
                     }}
-                    className={`w-full text-left px-3 py-2.5 rounded-lg flex items-start gap-2.5 hover:bg-slate-800 transition-colors ${
-                      ctaAction === 'save_new' ? 'bg-slate-800 border border-purple-500/40' : ''
+                    className={`w-full text-left px-3 py-2.5 rounded-lg flex items-start gap-2.5 transition-all ${
+                      ctaAction === 'save_new' ? 'bg-purple-50 border border-purple-200 shadow-sm' : 'hover:bg-[#faf8ff] border border-transparent'
                     }`}
                   >
-                    <FolderPlus className="w-4 h-4 text-purple-400 mt-0.5 shrink-0" />
+                    <FolderPlus className="w-4 h-4 text-[#8b5cf6] mt-0.5 shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <div className="text-xs font-bold text-white flex items-center justify-between">
+                      <div className="text-xs font-bold text-[#0f172a] flex items-center justify-between">
                         <span>Save as new resume</span>
                         {isFirstTimeForJob && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-semibold border border-purple-500/30">
+                          <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-purple-50 text-[#8b5cf6] font-mono font-semibold border border-purple-200">
                             First Time
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
+                      <div className="text-[10px] text-[#64748b] mt-0.5 leading-snug">
                         Create an independent named resume profile from tailored changes
                       </div>
                     </div>
@@ -990,14 +1027,14 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       setShowCtaDropdown(false);
                       handleSaveInPlaceEdits();
                     }}
-                    className={`w-full text-left px-3 py-2.5 rounded-lg flex items-start gap-2.5 hover:bg-slate-800 transition-colors ${
-                      ctaAction === 'update_current' ? 'bg-slate-800 border border-indigo-500/40' : ''
+                    className={`w-full text-left px-3 py-2.5 rounded-lg flex items-start gap-2.5 transition-all ${
+                      ctaAction === 'update_current' ? 'bg-indigo-50 border border-indigo-200 shadow-sm' : 'hover:bg-[#faf8ff] border border-transparent'
                     }`}
                   >
-                    <Save className="w-4 h-4 text-indigo-400 mt-0.5 shrink-0" />
+                    <Save className="w-4 h-4 text-[#4f46e5] mt-0.5 shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <div className="text-xs font-bold text-white">Update</div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
+                      <div className="text-xs font-bold text-[#0f172a]">Update</div>
+                      <div className="text-[10px] text-[#64748b] mt-0.5 leading-snug">
                         Update and persist in current selected resume
                       </div>
                     </div>
@@ -1010,15 +1047,15 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       setShowCtaDropdown(false);
                       handleUpdateAllToMasterResume();
                     }}
-                    className={`w-full text-left px-3 py-2.5 rounded-lg flex items-start gap-2.5 hover:bg-slate-800 transition-colors ${
-                      ctaAction === 'update_master' ? 'bg-slate-800 border border-emerald-500/40' : ''
+                    className={`w-full text-left px-3 py-2.5 rounded-lg flex items-start gap-2.5 transition-all ${
+                      ctaAction === 'update_master' ? 'bg-emerald-50 border border-emerald-200 shadow-sm' : 'hover:bg-[#faf8ff] border border-transparent'
                     }`}
                   >
-                    <Layers className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                    <Layers className="w-4 h-4 text-[#10b981] mt-0.5 shrink-0" />
                     <div className="flex-1 min-w-0">
-                      <div className="text-xs font-bold text-white">Update to Master Resume</div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">
-                        Permanently sync all tailored achievements to baseline Master Resume
+                      <div className="text-xs font-bold text-[#0f172a]">Update to Master Resume</div>
+                      <div className="text-[10px] text-[#64748b] mt-0.5 leading-snug">
+                        Push all tailored achievements directly into your Master baseline profile
                       </div>
                     </div>
                   </button>
@@ -1028,17 +1065,17 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
           </div>
 
           {/* Section Navigation Ribbon */}
-          <div className="flex items-center justify-between bg-slate-900/80 p-2 rounded-xl border border-slate-800 overflow-x-auto">
+          <div className="flex items-center justify-between bg-white p-2 rounded-xl border border-[#e2e8f0] shadow-sm overflow-x-auto">
             <div className="flex items-center gap-1.5 min-w-max">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2">
+              <span className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider px-2">
                 Focus Section:
               </span>
               <button
                 onClick={() => setActiveSection('all')}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                   activeSection === 'all'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                    ? 'bg-indigo-600 text-[#0f172a] shadow-sm'
+                    : 'bg-[#faf8ff] border border-[#e2e8f0] text-[#64748b] hover:text-[#0f172a] hover:bg-white'
                 }`}
               >
                 Full Resume
@@ -1047,8 +1084,8 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                 onClick={() => setActiveSection('summary')}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                   activeSection === 'summary'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                    ? 'bg-indigo-600 text-[#0f172a] shadow-sm'
+                    : 'bg-[#faf8ff] border border-[#e2e8f0] text-[#64748b] hover:text-[#0f172a] hover:bg-white'
                 }`}
               >
                 Summary
@@ -1059,8 +1096,8 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                   onClick={() => setActiveSection(`exp_${idx}`)}
                   className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                     activeSection === `exp_${idx}`
-                      ? 'bg-indigo-600 text-white shadow-sm'
-                      : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                      ? 'bg-indigo-600 text-[#0f172a] shadow-sm'
+                      : 'bg-[#faf8ff] border border-[#e2e8f0] text-[#64748b] hover:text-[#0f172a] hover:bg-white'
                   }`}
                 >
                   Role {idx + 1}: {exp.company}
@@ -1070,15 +1107,15 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                 onClick={() => setActiveSection('skills')}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
                   activeSection === 'skills'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                    ? 'bg-indigo-600 text-[#0f172a] shadow-sm'
+                    : 'bg-[#faf8ff] border border-[#e2e8f0] text-[#64748b] hover:text-[#0f172a] hover:bg-white'
                 }`}
               >
                 Skills
               </button>
             </div>
 
-            <div className="text-[11px] text-slate-400 hidden lg:flex items-center gap-2 pr-2">
+            <div className="text-[11px] text-[#64748b] hidden lg:flex items-center gap-2 pr-2">
               <Edit3 className="w-3.5 h-3.5 text-indigo-400" />
               <span>Edit text directly on left • Click "Apply" on right to adopt AI recommendation</span>
             </div>
@@ -1087,26 +1124,26 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
           {/* Side-by-Side Dual Container */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* LEFT SIDE: Resume Preview & In-Place Editor */}
-            <div className="bg-slate-900/90 rounded-2xl border border-slate-800 flex flex-col shadow-xl overflow-hidden">
-              <div className="px-5 py-3 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between">
+            <div className="bg-white rounded-xl border border-[#e2e8f0] flex flex-col shadow-curator-card overflow-hidden">
+              <div className="px-5 py-3 border-b border-[#e2e8f0] bg-white flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                  <span className="text-xs font-bold text-white tracking-wide">
+                  <span className="text-xs font-bold text-[#0f172a] tracking-wide">
                     RESUME PREVIEW (CURRENT & EDITABLE)
                   </span>
                 </div>
-                <span className="text-[10px] text-slate-400">
+                <span className="text-[10px] text-[#64748b]">
                   {masterResume?.name || 'Pushpit Virmani'} • In-Place Edit
                 </span>
               </div>
 
-              <div className="p-5 overflow-y-auto space-y-6 flex-1 text-slate-200 font-sans text-xs">
+              <div className="p-5 overflow-y-auto space-y-6 flex-1 text-[#0f172a] font-sans text-xs">
                 {/* 1. Header Details Preview */}
-                <div className="text-center pb-3 border-b border-slate-800">
-                  <h2 className="text-sm font-bold uppercase tracking-widest text-white">
+                <div className="text-center pb-3 border-b border-[#e2e8f0]">
+                  <h2 className="text-sm font-bold uppercase tracking-widest text-[#0f172a]">
                     {masterResume?.name || 'Pushpit Virmani'}
                   </h2>
-                  <p className="text-[11px] text-slate-400 mt-1">
+                  <p className="text-[11px] text-[#64748b] mt-1">
                     {[
                       masterResume?.location,
                       masterResume?.email,
@@ -1120,7 +1157,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
                 {/* 2. Professional Summary Section */}
                 {(activeSection === 'all' || activeSection === 'summary') && (
-                  <div className="space-y-2 p-3 rounded-xl bg-slate-950/60 border border-slate-800/80">
+                  <div className="space-y-2 p-3 rounded-xl bg-[#faf8ff] border border-[#e2e8f0]/80">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] uppercase font-bold text-indigo-400 tracking-wider">
@@ -1138,7 +1175,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       rows={3}
                       value={editableContent.summary}
                       onChange={(e) => handleSummaryChange(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded-lg p-2.5 text-xs text-slate-200 leading-relaxed focus:outline-none"
+                      className="w-full bg-white border border-[#e2e8f0] shadow-curator-card focus:border-indigo-500 rounded-lg p-2.5 text-xs text-[#0f172a] leading-relaxed focus:outline-none"
                       placeholder="Enter executive summary..."
                     />
                   </div>
@@ -1147,7 +1184,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                 {/* 3. Work Experience Section */}
                 {(activeSection === 'all' || activeSection.startsWith('exp_')) && (
                   <div className="space-y-5">
-                    <div className="flex items-center justify-between pb-1 border-b border-slate-800">
+                    <div className="flex items-center justify-between pb-1 border-b border-[#e2e8f0]">
                       <span className="text-[11px] uppercase font-bold text-indigo-400 tracking-wider">
                         Work Experience
                       </span>
@@ -1164,12 +1201,12 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       return (
                         <div
                           key={exp.id || expIdx}
-                          className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-3"
+                          className="p-3.5 rounded-xl bg-[#faf8ff] border border-[#e2e8f0]/80 space-y-3"
                         >
                           <div className="flex items-center justify-between">
                             <div>
-                              <span className="font-bold text-white text-xs">{exp.role}</span>
-                              <span className="text-slate-400 text-xs"> — {exp.company}</span>
+                              <span className="font-bold text-[#0f172a] text-xs">{exp.role}</span>
+                              <span className="text-[#64748b] text-xs"> — {exp.company}</span>
                             </div>
                             <span className="text-[10px] text-slate-500 font-mono">
                               {exp.location || 'Remote'}
@@ -1209,7 +1246,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                                     onChange={(e) =>
                                       handleBulletChange(expIdx, bIdx, e.target.value)
                                     }
-                                    className="w-full bg-slate-900 border border-slate-800 focus:border-indigo-500 rounded-lg p-2 text-xs text-slate-200 focus:outline-none leading-relaxed"
+                                    className="w-full bg-white border border-[#e2e8f0] shadow-curator-card focus:border-indigo-500 rounded-lg p-2 text-xs text-[#0f172a] focus:outline-none leading-relaxed"
                                   />
                                 </div>
                               );
@@ -1223,15 +1260,15 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
                 {/* 4. Skills Section */}
                 {(activeSection === 'all' || activeSection === 'skills') && (
-                  <div className="space-y-3 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80">
+                  <div className="space-y-3 p-3.5 rounded-xl bg-[#faf8ff] border border-[#e2e8f0]/80">
                     <span className="text-[11px] uppercase font-bold text-indigo-400 tracking-wider block">
                       Product & Technical Skills
                     </span>
                     <div className="space-y-2">
                       {editableContent.skills.map((cat, sIdx) => (
                         <div key={sIdx} className="text-xs">
-                          <strong className="text-slate-300">{cat.category}: </strong>
-                          <span className="text-slate-400">
+                          <strong className="text-[#475569]">{cat.category}: </strong>
+                          <span className="text-[#64748b]">
                             {Array.isArray(cat.skills) ? cat.skills.join(' • ') : ''}
                           </span>
                         </div>
@@ -1243,11 +1280,11 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
             </div>
 
             {/* RIGHT SIDE: Recommended Changes Resume (Tailored by Gemini) */}
-            <div className="bg-slate-900/90 rounded-2xl border border-slate-800 flex flex-col shadow-xl overflow-hidden">
-              <div className="px-5 py-3 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between">
+            <div className="bg-white rounded-xl border border-[#e2e8f0] flex flex-col shadow-curator-card overflow-hidden">
+              <div className="px-5 py-3 border-b border-[#e2e8f0] bg-[#faf8ff] flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-purple-400 animate-pulse" />
-                  <span className="text-xs font-bold text-white tracking-wide">
+                  <span className="text-xs font-bold text-[#0f172a] tracking-wide">
                     RECOMMENDED CHANGES (AI TAILORED)
                   </span>
                 </div>
@@ -1256,26 +1293,26 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                 </span>
               </div>
 
-              <div className="p-5 overflow-y-auto space-y-6 flex-1 text-slate-200 font-sans text-xs">
+              <div className="p-5 overflow-y-auto space-y-6 flex-1 text-[#0f172a] font-sans text-xs">
                 {/* 1. Header Target Alignment */}
                 <div className="p-3 rounded-xl bg-purple-950/20 border border-purple-500/30 flex items-center justify-between">
                   <div>
                     <span className="text-[10px] uppercase font-bold text-purple-400 tracking-wider">
                       Target Role Alignment
                     </span>
-                    <p className="text-xs font-semibold text-white">
+                    <p className="text-xs font-semibold text-[#0f172a]">
                       {currentJob?.company} — {currentJob?.title}
                     </p>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-slate-400">Harshit Style Format</span>
+                    <span className="text-[10px] text-[#64748b]">Harshit Style Format</span>
                     <p className="text-[11px] text-emerald-400 font-bold">Bold Metric Hooks</p>
                   </div>
                 </div>
 
                 {/* 2. Recommended Summary */}
                 {(activeSection === 'all' || activeSection === 'summary') && (
-                  <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-950/70 border border-purple-500/30">
+                  <div className="space-y-2.5 p-3.5 rounded-xl bg-[#faf8ff] border border-purple-500/30">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[11px] uppercase font-bold text-purple-400 tracking-wider flex items-center gap-1.5">
@@ -1317,7 +1354,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                         </button>
                       )}
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed bg-slate-900/90 p-2.5 rounded-lg border border-slate-800">
+                    <p className="text-xs text-[#475569] leading-relaxed bg-white p-2.5 rounded-lg border border-[#e2e8f0]">
                       {recommendedContent?.summary}
                     </p>
                   </div>
@@ -1326,7 +1363,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                 {/* 3. Recommended Experience Bullets */}
                 {(activeSection === 'all' || activeSection.startsWith('exp_')) && (
                   <div className="space-y-5">
-                    <div className="flex items-center justify-between pb-1 border-b border-slate-800">
+                    <div className="flex items-center justify-between pb-1 border-b border-[#e2e8f0]">
                       <span className="text-[11px] uppercase font-bold text-purple-400 tracking-wider flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5" />
                         Recommended Bullets & Hooks
@@ -1342,10 +1379,10 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       return (
                         <div
                           key={recExp.id || expIdx}
-                          className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/90 space-y-3"
+                          className="p-3.5 rounded-xl bg-[#faf8ff] border border-[#e2e8f0]/90 space-y-3"
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-white text-xs">{recExp.company}</span>
+                            <span className="font-bold text-[#0f172a] text-xs">{recExp.company}</span>
                             <span className="text-[10px] text-purple-400 font-mono">
                               Role {expIdx + 1}
                             </span>
@@ -1371,8 +1408,8 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                               return (
                                 <div
                                   key={bIdx}
-                                  className={`p-3 rounded-xl bg-slate-900/90 border transition-all space-y-2.5 ${
-                                    isApplied ? 'border-emerald-500/40 shadow-sm' : 'border-slate-800 hover:border-purple-500/40'
+                                  className={`p-3 rounded-xl bg-white border transition-all space-y-2.5 ${
+                                    isApplied ? 'border-emerald-500/40 shadow-sm' : 'border-[#e2e8f0] hover:border-purple-500/40'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between flex-wrap gap-2">
@@ -1404,7 +1441,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                                     ) : (
                                       <button
                                         onClick={() => handleApplyRecommendation(expIdx, bIdx)}
-                                        className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white border border-purple-500/40 text-[10px] font-semibold transition-colors flex items-center gap-1 shadow-sm"
+                                        className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-[#0f172a] border border-purple-500/40 text-[10px] font-semibold transition-colors flex items-center gap-1 shadow-sm"
                                         title="Adopt this recommendation into resume preview"
                                       >
                                         <Check className="w-2.5 h-2.5" />
@@ -1414,19 +1451,19 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                                   </div>
 
                                   {/* Formatted Hook Preview */}
-                                  <div className="text-xs text-slate-200 leading-relaxed pl-2.5 border-l-2 border-purple-500">
+                                  <div className="text-xs text-[#0f172a] leading-relaxed pl-2.5 border-l-2 border-purple-500">
                                     {renderFormattedBullet(recText)}
                                   </div>
 
                                   {origText && origText !== recText && (
-                                    <div className="text-[10px] text-slate-500 pt-1 border-t border-slate-800/80">
-                                      <span className="text-slate-400 font-medium">Original: </span>
+                                    <div className="text-[10px] text-slate-500 pt-1 border-t border-[#e2e8f0]">
+                                      <span className="text-[#64748b] font-medium">Original: </span>
                                       <span className="italic">{origText.substring(0, 110)}...</span>
                                     </div>
                                   )}
 
                                   {/* Toggle Show More Pointers (+3) */}
-                                  <div className="pt-1.5 flex items-center justify-between border-t border-slate-800/50">
+                                  <div className="pt-1.5 flex items-center justify-between border-t border-[#e2e8f0]/50">
                                     <button
                                       type="button"
                                       onClick={() => toggleShowMore(bulletKey)}
@@ -1448,8 +1485,8 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
                                   {/* Expanded Additional Pointers List */}
                                   {isExpanded && (
-                                    <div className="mt-2 p-3 rounded-lg bg-slate-950 border border-purple-500/30 space-y-2.5 animate-in fade-in slide-in-from-top-1">
-                                      <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1.5">
+                                    <div className="mt-2 p-3 rounded-lg bg-[#faf8ff] border border-purple-500/30 space-y-2.5 animate-in fade-in slide-in-from-top-1">
+                                      <div className="text-[10px] uppercase font-bold text-[#64748b] tracking-wider flex items-center gap-1.5">
                                         <Sparkles className="w-3 h-3 text-purple-400" />
                                         <span>Suggested ATS-Friendly Variations based on JD & Resume</span>
                                       </div>
@@ -1465,11 +1502,11 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                                               className={`p-2.5 rounded-lg border text-xs space-y-1.5 transition-colors ${
                                                 isThisAltApplied
                                                   ? 'bg-emerald-950/30 border-emerald-500/50'
-                                                  : 'bg-slate-900/90 border-slate-800 hover:border-slate-700'
+                                                  : 'bg-white border-[#e2e8f0] hover:border-[#cbd5e1]'
                                               }`}
                                             >
                                               <div className="flex items-center justify-between flex-wrap gap-1.5">
-                                                <span className="text-[10px] font-bold text-slate-400">
+                                                <span className="text-[10px] font-bold text-[#64748b]">
                                                   Variation #{altIdx + 1}
                                                 </span>
                                                 <div className="flex items-center gap-2">
@@ -1495,7 +1532,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                                                     <button
                                                       type="button"
                                                       onClick={() => handleApplyPointer(expIdx, bIdx, altText)}
-                                                      className="px-2 py-0.5 rounded bg-purple-600/30 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 text-[10px] font-semibold transition-colors flex items-center gap-1"
+                                                      className="px-2 py-0.5 rounded bg-purple-600/30 hover:bg-purple-600 text-purple-200 hover:text-[#0f172a] border border-purple-500/40 text-[10px] font-semibold transition-colors flex items-center gap-1"
                                                     >
                                                       <Check className="w-2.5 h-2.5" />
                                                       Apply this pointer
@@ -1504,7 +1541,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                                                 </div>
                                               </div>
 
-                                              <div className="text-slate-200 text-xs leading-relaxed pl-2 border-l border-indigo-500/50">
+                                              <div className="text-[#0f172a] text-xs leading-relaxed pl-2 border-l border-indigo-500/50">
                                                 {renderFormattedBullet(altText)}
                                               </div>
                                             </div>
@@ -1525,7 +1562,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
                 {/* 4. Recommended Skills Section (Suggestions for Skills Section) */}
                 {(activeSection === 'all' || activeSection === 'skills') && recommendedContent?.skills && (
-                  <div className="space-y-3 p-3.5 rounded-xl bg-slate-950/70 border border-purple-500/30">
+                  <div className="space-y-3 p-3.5 rounded-xl bg-[#faf8ff] border border-purple-500/30">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-[11px] uppercase font-bold text-purple-400 tracking-wider flex items-center gap-1.5">
@@ -1561,7 +1598,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       ) : (
                         <button
                           onClick={handleApplySkillsRecommendation}
-                          className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white border border-purple-500/40 text-[10px] font-semibold transition-colors flex items-center gap-1 shadow-sm"
+                          className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-[#0f172a] border border-purple-500/40 text-[10px] font-semibold transition-colors flex items-center gap-1 shadow-sm"
                           title="Adopt this skills recommendation into resume preview"
                         >
                           <Check className="w-2.5 h-2.5" />
@@ -1570,11 +1607,11 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       )}
                     </div>
 
-                    <div className="space-y-2 bg-slate-900/90 p-3 rounded-lg border border-slate-800">
+                    <div className="space-y-2 bg-white p-3 rounded-lg border border-[#e2e8f0]">
                       {recommendedContent.skills.map((cat, sIdx) => (
                         <div key={sIdx} className="text-xs">
                           <strong className="text-purple-300">{cat.category}: </strong>
-                          <span className="text-slate-300">
+                          <span className="text-[#475569]">
                             {Array.isArray(cat.skills) ? cat.skills.join(' • ') : ''}
                           </span>
                         </div>
@@ -1585,8 +1622,8 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
                 {/* 4. Keyword Alignment Badge List */}
                 {dynamicAts && (
-                  <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                  <div className="p-3.5 rounded-xl bg-[#faf8ff] border border-[#e2e8f0]/80 space-y-2">
+                    <span className="text-[10px] uppercase font-bold text-[#64748b] tracking-wider">
                       JD Keyword Alignment Check
                     </span>
                     <div className="flex flex-wrap gap-1.5">
@@ -1602,7 +1639,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                       {dynamicAts.missingKeywords.slice(0, 4).map((kw, i) => (
                         <span
                           key={i}
-                          className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 text-[10px] font-medium"
+                          className="px-2 py-0.5 rounded-md bg-[#faf8ff] text-[#64748b] text-[10px] font-medium"
                           title="Missing keyword in resume"
                         >
                           + {kw}
@@ -1616,7 +1653,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
           </div>
 
           {/* Conversational Refinement Prompt Bar */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+          <div className="bg-white border border-[#e2e8f0] shadow-curator-card rounded-2xl p-4 shadow-xl">
             <form onSubmit={handleRefineSubmit} className="flex items-center gap-3">
               <div className="p-2 bg-purple-500/20 text-purple-400 rounded-lg shrink-0">
                 <MessageSquare className="w-4 h-4" />
@@ -1629,13 +1666,13 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                   placeholder={`Instruct ${selectedModel} to refine ${
                     activeSection !== 'all' ? activeSection : 'the resume'
                   } (e.g. "Add metric for 40% user retention", "Focus role 1 on enterprise AI scale")...`}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
+                  className="w-full bg-[#faf8ff] border border-[#e2e8f0] rounded-xl px-4 py-2.5 text-xs text-[#0f172a] placeholder-slate-500 focus:outline-none focus:border-purple-500"
                 />
               </div>
               <button
                 type="submit"
                 disabled={refining || !feedbackPrompt.trim()}
-                className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow-md transition-all disabled:opacity-50 flex items-center gap-1.5 shrink-0"
+                className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-[#0f172a] text-xs font-semibold shadow-md transition-all disabled:opacity-50 flex items-center gap-1.5 shrink-0"
               >
                 {refining ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                 <span>{refining ? 'Refining...' : 'Refine'}</span>
@@ -1647,39 +1684,39 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
       {/* POPUP MODAL: Saved Job Description Details (STRICTLY FROM DB, NO LIVE SCRAPING) */}
       {showJdModal && currentJob && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95">
+        <div className="fixed inset-0 z-50 bg-white/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#e2e8f0] shadow-curator-card rounded-2xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95">
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-800 flex items-start justify-between bg-slate-950/80">
+            <div className="px-6 py-4 border-b border-[#e2e8f0] flex items-start justify-between bg-[#faf8ff]">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-[10px] font-semibold border border-indigo-500/30">
                     Saved from SQLite Database (No Live Scrape)
                   </span>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-[#64748b]">
                     {currentJob.postedDate ? new Date(currentJob.postedDate).toLocaleDateString() : 'Active'}
                   </span>
                 </div>
-                <h2 className="text-base font-bold text-white">{currentJob.title}</h2>
-                <p className="text-xs text-slate-400 font-medium">
+                <h2 className="text-base font-bold text-[#0f172a]">{currentJob.title}</h2>
+                <p className="text-xs text-[#64748b] font-medium">
                   {currentJob.company} • {currentJob.location}
                 </p>
               </div>
               <button
                 onClick={() => setShowJdModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800"
+                className="text-[#64748b] hover:text-[#0f172a] p-1 rounded-lg hover:bg-[#faf8ff]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs text-slate-300 leading-relaxed whitespace-pre-line font-sans">
+            <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs text-[#475569] leading-relaxed whitespace-pre-line font-sans">
               {currentJob.description}
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-3 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between">
+            <div className="px-6 py-3 border-t border-[#e2e8f0] bg-[#faf8ff] flex items-center justify-between">
               {currentJob.url ? (
                 <a
                   href={currentJob.url}
@@ -1695,7 +1732,7 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
               )}
               <button
                 onClick={() => setShowJdModal(false)}
-                className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold"
+                className="px-4 py-1.5 rounded-lg bg-white hover:bg-[#f8f9fa] border border-[#e2e8f0] text-[#0f172a] text-xs font-semibold"
               >
                 Close
               </button>
@@ -1706,16 +1743,16 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
       {/* POPUP MODAL: Save as New Resume / Profile */}
       {showSaveNewResumeModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="fixed inset-0 z-50 bg-white/40 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-[#e2e8f0] shadow-curator-card rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-[#e2e8f0] pb-3">
               <div className="flex items-center gap-2">
                 <FolderPlus className="w-5 h-5 text-purple-400" />
-                <h3 className="text-sm font-bold text-white">Save as New Resume Profile</h3>
+                <h3 className="font-display text-sm font-bold text-[#0f172a]">Save as New Resume Profile</h3>
               </div>
               <button
                 onClick={() => setShowSaveNewResumeModal(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-[#64748b] hover:text-[#0f172a]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1723,19 +1760,19 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
 
             <form onSubmit={handleSaveAsNewResume} className="space-y-3">
               <div>
-                <label className="text-[11px] font-semibold text-slate-300">Resume Profile Name</label>
+                <label className="text-[11px] font-semibold text-[#475569]">Resume Profile Name</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Google PM Strategy, FinTech Lead"
                   value={newResumeName}
                   onChange={(e) => setNewResumeName(e.target.value)}
-                  className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
+                  className="w-full mt-1 bg-[#faf8ff] border border-[#e2e8f0] rounded-lg px-3 py-2 text-xs text-[#0f172a] focus:outline-none focus:border-purple-500"
                 />
               </div>
 
               <div>
-                <label className="text-[11px] font-semibold text-slate-300 flex items-center justify-between">
+                <label className="text-[11px] font-semibold text-[#475569] flex items-center justify-between">
                   <span>Description / Focus</span>
                   <span className="text-[10px] text-purple-400 font-normal">Job name auto-appended • Editable</span>
                 </label>
@@ -1744,11 +1781,11 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                   placeholder="e.g. Tailored for Google — Senior Product Manager"
                   value={newResumeDesc}
                   onChange={(e) => setNewResumeDesc(e.target.value)}
-                  className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-purple-500"
+                  className="w-full mt-1 bg-[#faf8ff] border border-[#e2e8f0] rounded-lg px-3 py-2 text-xs text-[#0f172a] focus:outline-none focus:border-purple-500"
                 />
               </div>
 
-              <div className="text-[11px] text-slate-400 bg-slate-950/60 p-2.5 rounded-lg border border-slate-800">
+              <div className="text-[11px] text-[#64748b] bg-[#faf8ff] p-2.5 rounded-lg border border-[#e2e8f0]">
                 This will save your current tailored content as a completely independent resume profile, accessible in <strong>Overview</strong> and <strong>Resume Studio</strong>.
               </div>
 
@@ -1756,14 +1793,14 @@ export const TailorStudio: React.FC<TailorStudioProps> = ({ initialJobId }) => {
                 <button
                   type="button"
                   onClick={() => setShowSaveNewResumeModal(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-800 text-xs text-slate-400 hover:text-white"
+                  className="px-3 py-1.5 rounded-lg border border-[#e2e8f0] text-xs text-[#64748b] hover:text-[#0f172a]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingNewResume || !newResumeName.trim()}
-                  className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shadow disabled:opacity-50 flex items-center gap-1.5"
+                  className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-[#0f172a] text-xs font-semibold shadow disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {savingNewResume && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{savingNewResume ? 'Saving...' : 'Create & Save Resume'}</span>

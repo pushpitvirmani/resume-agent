@@ -3,10 +3,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Info,
-  ShieldCheck,
-  TrendingUp,
-  Award,
-  Sparkles
+  ShieldCheck
 } from 'lucide-react';
 import { RenderableResume, TemplateStyleOptions } from '../types';
 
@@ -42,7 +39,7 @@ export const ATSScoreEvaluator: React.FC<ATSScoreEvaluatorProps> = ({ resume, op
   const contactPass = contactScore >= 3;
 
   // 5. ATS-Safe Typography Check
-  const safeFonts = ['Inter', 'Arial', 'Calibri', 'Georgia', 'Garamond'];
+  const safeFonts = ['Inter', 'Arial', 'Calibri', 'Georgia', 'Garamond', 'Plus Jakarta Sans'];
   const fontPass = safeFonts.includes(options.fontFamily);
 
   // 6. Bold Impact Hook Check (Harshit Format)
@@ -65,73 +62,105 @@ export const ATSScoreEvaluator: React.FC<ATSScoreEvaluatorProps> = ({ resume, op
     {
       title: '100% Single-Column Layout',
       status: isSingleColumn ? 'pass' : 'fail',
-      desc: 'No multi-column sidebars; passes Workday, Taleo & Greenhouse linear parsers.',
+      desc: 'Linear document structure passes Workday, Taleo & Greenhouse parsers.',
     },
     {
       title: 'Standard Section Headings',
       status: standardHeadingsPass ? 'pass' : 'warn',
-      desc: 'Recognized standard headers: Summary, Experience, Skills, and Education.',
+      desc: 'Standard headers: Summary, Experience, Skills, and Education.',
     },
     {
-      title: `Quantified Metric Density: ${metricDensity}%`,
+      title: `Quantified Metrics: ${metricDensity}%`,
       status: metricDensityPass ? 'pass' : 'warn',
-      desc: `${quantifiedBullets.length} of ${allBullets.length} bullets contain quantifiable impact metrics (%, $, X, numbers).`,
+      desc: `${quantifiedBullets.length} of ${allBullets.length} bullets contain quantifiable metrics.`,
     },
     {
       title: 'Bold Impact Lead-In Hooks',
       status: boldHookPass ? 'pass' : 'info',
-      desc: `${boldHookDensity}% of bullets begin with bolded achievement hooks in the Harshit format.`,
+      desc: `${boldHookDensity}% of bullets begin with bolded impact hooks.`,
     },
     {
       title: 'Complete Contact Channels',
       status: contactPass ? 'pass' : 'warn',
-      desc: `${contactScore} of 4 channels verified (Email, Phone, Location, LinkedIn).`,
+      desc: `${contactScore}/4 channels verified (Email, Phone, Location, LinkedIn).`,
     },
     {
-      title: `Standard ATS Typeface (${options.fontFamily})`,
+      title: `ATS Typeface (${options.fontFamily})`,
       status: fontPass ? 'pass' : 'warn',
-      desc: 'Web-safe standard typography with UTF-8 character encoding.',
+      desc: 'Standard typography with UTF-8 character encoding.',
     },
   ];
 
+  // Curator Studio SVG Circular Progress Metrics
+  const radius = 22;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference - (score / 100) * circumference;
+  const strokeColor = score >= 80 ? '#10b981' : score >= 60 ? '#f59e0b' : '#ef4444';
+
   return (
-    <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
-      {/* Score Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-        <div className="flex items-center space-x-3">
-          <div className="w-12 h-12 rounded-xl bg-indigo-600/20 border-2 border-indigo-500/40 flex flex-col items-center justify-center text-indigo-400 shrink-0">
-            <span className="text-xl font-black text-white">{score}%</span>
-            <span className="text-[8px] font-bold text-indigo-300 uppercase">ATS Score</span>
+    <div className="p-4 rounded-lg bg-white border border-[#e2e8f0] shadow-sm space-y-3">
+      {/* Curator Studio Score Header with SVG Progress Ring */}
+      <div className="flex items-center space-x-3 pb-3 border-b border-[#e2e8f0]">
+        <div className="relative w-12 h-12 flex items-center justify-center shrink-0">
+          <svg className="w-12 h-12 transform -rotate-90" viewBox="0 0 52 52">
+            <circle
+              cx="26"
+              cy="26"
+              r={radius}
+              className="stroke-[#eef2f6]"
+              strokeWidth="4"
+              fill="transparent"
+            />
+            <circle
+              cx="26"
+              cy="26"
+              r={radius}
+              stroke={strokeColor}
+              strokeWidth="4"
+              fill="transparent"
+              strokeDasharray={circumference}
+              strokeDashoffset={strokeDashoffset}
+              strokeLinecap="round"
+              className="transition-all duration-500 ease-out"
+            />
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="font-mono text-xs font-bold text-[#0f172a]">{score}</span>
           </div>
-          <div>
-            <h4 className="text-xs font-bold text-white flex items-center space-x-1.5">
-              <span>ATS Compliance Audit</span>
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            </h4>
-            <p className="text-[11px] text-emerald-400 font-medium">
-              {score >= 90 ? 'Tier 1 • High-Pass FAANG Benchmark' : 'Standard ATS Compliant'}
-            </p>
-          </div>
+        </div>
+
+        <div className="min-w-0">
+          <h4 className="font-display text-xs font-bold text-[#0f172a] flex items-center space-x-1">
+            <span>ATS Compliance Audit</span>
+            <ShieldCheck className="w-3.5 h-3.5 text-[#10b981]" />
+          </h4>
+          <span className={`inline-block mt-0.5 text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+            score >= 80
+              ? 'bg-[#ecfdf5] border-[#a7f3d0] text-[#065f46]'
+              : 'bg-[#fef3c7] border-[#fde68a] text-[#92400e]'
+          }`}>
+            {score >= 80 ? 'Tier 1 Passing' : 'Needs Optimization'}
+          </span>
         </div>
       </div>
 
       {/* 6-Point Audit Checklist */}
-      <div className="space-y-2">
+      <div className="space-y-1.5 max-h-48 overflow-y-auto">
         {checks.map((item, idx) => (
           <div
             key={idx}
-            className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 flex items-start space-x-2.5 text-xs"
+            className="p-2 rounded-md bg-[#faf8ff] border border-[#e2e8f0] flex items-start space-x-2 text-xs"
           >
             {item.status === 'pass' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#10b981] shrink-0 mt-0.5" />
             ) : item.status === 'warn' ? (
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-3.5 h-3.5 text-[#f59e0b] shrink-0 mt-0.5" />
             ) : (
-              <Info className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+              <Info className="w-3.5 h-3.5 text-[#4f46e5] shrink-0 mt-0.5" />
             )}
             <div className="flex-1 min-w-0">
-              <p className="font-semibold text-slate-200 text-[11.5px]">{item.title}</p>
-              <p className="text-[10.5px] text-slate-400 mt-0.5 leading-snug">{item.desc}</p>
+              <p className="font-medium text-[#0f172a] text-[11px] truncate">{item.title}</p>
+              <p className="text-[10px] text-[#64748b] leading-tight truncate">{item.desc}</p>
             </div>
           </div>
         ))}

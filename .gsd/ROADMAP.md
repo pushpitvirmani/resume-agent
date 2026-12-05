@@ -14,6 +14,7 @@
 - [x] Dual-format export engine (.pdf and .docx)
 - [x] Multi-profile isolation with Pushpit Virmani default baseline
 - [x] Word-level bolding and 1-page auto-fit diagnostics
+- [ ] Guided 4-step application stepper journey (1. LinkedIn Jobs -> 2. Master Resume Profile -> 3. Tailor & Review -> 4. Resume Studio) with unbroken profile & resume state continuity
 
 ## Phases
 
@@ -33,8 +34,8 @@
 **Requirements**: REQ-04, REQ-05, REQ-06  
 
 ### Phase 4: ATS Template Studio & Resume Builder
-**Status**: ✅ Complete  
-**Objective**: Build the standalone resume builder studio with a curated library of 10 FAANG/AI startup ATS templates, word-level formatting, 1-page auto-fit, multi-profile isolation, and ATS keyword/score analyzer.  
+**Status**: 🔄 In Progress (Enhancement: Guided 4-Step Journey Stepper)  
+**Objective**: Build the standalone resume builder studio with a curated library of 10 FAANG/AI startup ATS templates, word-level formatting, 1-page auto-fit, multi-profile isolation, ATS keyword/score analyzer, and an end-to-end 4-step guided stepper journey (`LinkedIn Jobs -> Select/Create Profile in Master Resume -> Tailor & Review -> Resume Studio`) preserving profile and resume state across all steps.  
 **Requirements**: REQ-07, REQ-08  
 
 ### Phase 5: Export Engine (PDF & DOCX) & Batch Workflow Integration

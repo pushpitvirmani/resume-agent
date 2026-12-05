@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Trash2, GripVertical, Award } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { ExperienceItem } from '../types';
 import { RichBulletEditor } from './RichBulletEditor';
 
@@ -53,20 +53,16 @@ export const ExperienceEditor: React.FC<ExperienceEditorProps> = ({ experience, 
     onChange(updated);
   };
 
-  const hasMetric = (text: string) => {
-    return /[$%€£]|(?:\d+(?:\.\d+)?(?:k|m|cr|x|\+))/i.test(text);
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-slate-200">Work Experience</h3>
+        <h3 className="font-display text-sm font-bold text-[#0f172a]">Work Experience</h3>
         <button
           type="button"
           onClick={addExperience}
-          className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-400 border border-indigo-500/30 text-xs font-medium transition-colors"
+          className="curator-btn-secondary px-3 py-1.5 text-xs text-[#4f46e5] border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 gap-1.5"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-3.5 h-3.5 text-[#4f46e5]" />
           <span>Add Experience</span>
         </button>
       </div>
@@ -75,33 +71,33 @@ export const ExperienceEditor: React.FC<ExperienceEditorProps> = ({ experience, 
         {experience.map((exp, idx) => (
           <div
             key={exp.id || idx}
-            className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-3"
+            className="p-4 rounded-xl bg-[#faf8ff] border border-[#e2e8f0] space-y-3"
           >
             <div className="flex items-center justify-between">
               <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-400">Company Name</label>
+                  <label className="text-xs font-semibold text-[#0f172a]">Company Name</label>
                   <input
                     type="text"
                     value={exp.company}
                     onChange={(e) => updateItem(idx, { company: e.target.value })}
-                    className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                    className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-400">Role Title</label>
+                  <label className="text-xs font-semibold text-[#0f172a]">Role Title</label>
                   <input
                     type="text"
                     value={exp.role}
                     onChange={(e) => updateItem(idx, { role: e.target.value })}
-                    className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                    className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                   />
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => removeExperience(idx)}
-                className="ml-3 p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-colors"
+                className="ml-3 p-1.5 rounded-lg text-[#94a3b8] hover:text-[#ef4444] hover:bg-rose-50 transition-colors"
                 title="Remove experience card"
               >
                 <Trash2 className="w-4 h-4" />
@@ -110,44 +106,44 @@ export const ExperienceEditor: React.FC<ExperienceEditorProps> = ({ experience, 
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
-                <label className="text-[11px] font-semibold text-slate-400">Location</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Location</label>
                 <input
                   type="text"
                   value={exp.location}
                   onChange={(e) => updateItem(idx, { location: e.target.value })}
-                  className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                  className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-semibold text-slate-400">Start Date</label>
+                <label className="text-xs font-semibold text-[#0f172a]">Start Date</label>
                 <input
                   type="text"
                   value={exp.startDate}
                   onChange={(e) => updateItem(idx, { startDate: e.target.value })}
-                  className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                  className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                 />
               </div>
               <div>
-                <label className="text-[11px] font-semibold text-slate-400">End Date</label>
+                <label className="text-xs font-semibold text-[#0f172a]">End Date</label>
                 <input
                   type="text"
                   value={exp.endDate}
                   onChange={(e) => updateItem(idx, { endDate: e.target.value })}
-                  className="w-full mt-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                  className="w-full mt-1 curator-input px-3 py-1.5 text-xs"
                 />
               </div>
             </div>
 
             {/* Bullets Sub-editor */}
-            <div className="pt-2 border-t border-slate-800/80 space-y-2">
+            <div className="pt-2 border-t border-[#e2e8f0] space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-400">
+                <span className="text-xs font-mono font-semibold text-[#64748b]">
                   Accomplishment Bullets ({exp.bullets.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => addBullet(idx)}
-                  className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 flex items-center space-x-1"
+                  className="text-xs font-medium text-[#4f46e5] hover:text-[#4338ca] flex items-center space-x-1"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Add Bullet</span>
@@ -168,7 +164,7 @@ export const ExperienceEditor: React.FC<ExperienceEditorProps> = ({ experience, 
                     <button
                       type="button"
                       onClick={() => removeBullet(idx, bIdx)}
-                      className="p-1.5 mt-2 text-slate-500 hover:text-rose-400 transition-colors"
+                      className="p-1.5 mt-2 text-[#94a3b8] hover:text-[#ef4444] transition-colors"
                       title="Remove bullet"
                     >
                       <Trash2 className="w-4 h-4" />
