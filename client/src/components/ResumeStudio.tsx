@@ -7,6 +7,7 @@ import {
   ZoomIn,
   ZoomOut,
   FileCheck2,
+  ArrowLeft,
   ArrowRight,
   Download,
   Briefcase,
@@ -42,6 +43,7 @@ import { ResumeDocument, TEMPLATES_CATALOG } from './templates';
 import { ATSScoreEvaluator } from './ATSScoreEvaluator';
 import { ProfileModal } from './ProfileModal';
 import { RichBulletEditor } from './RichBulletEditor';
+import { resolveResumeStudioFetchPlan } from '../utils/journeyState';
 
 // Standard 1-page Letter height at 96 DPI: 11in * 96px = 1056px
 const PAGE_MAX_HEIGHT_PX = 1056;
@@ -51,6 +53,7 @@ interface ResumeStudioProps {
   onConsumePreselectedJob?: () => void;
   activeProfileId?: string;
   onProfileChange?: (id: string) => void;
+  onBackStep?: () => void;
 }
 
 export const ResumeStudio: React.FC<ResumeStudioProps> = ({
@@ -58,6 +61,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   onConsumePreselectedJob,
   activeProfileId: controlledProfileId,
   onProfileChange,
+  onBackStep,
 }) => {
   // Profiles state
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
@@ -69,6 +73,8 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   };
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const fetchSeqRef = useRef<number>(0);
+  const lastLoadedProfileRef = useRef<string | null>(null);
+  const explicitProfileSwitchRef = useRef<boolean>(false);
 
   // Resume data state
   const [masterResume, setMasterResume] = useState<ResumeProfile | null>(null);
@@ -175,16 +181,33 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
       setJobs(jobsList);
 
       if (preserveTailoredJobId) {
-        setSelectedSource(preserveTailoredJobId);
         const tRes = await api.getTailoredResumeByJob(preserveTailoredJobId).catch(() => null);
         if (seq !== fetchSeqRef.current) return;
+        onConsumePreselectedJob?.();
         if (tRes?.ok && tRes.tailoredResume) {
+          setSelectedSource(preserveTailoredJobId);
           setCurrentTailored(tRes.tailoredResume);
           const tailoredStyling = tRes.tailoredResume.content?.styling;
-          if (tailoredStyling?.templateId) setTemplateId(tailoredStyling.templateId);
-          if (tailoredStyling?.options) setOptions(tailoredStyling.options);
+          if (tailoredStyling?.templateId) {
+            setTemplateId(tailoredStyling.templateId);
+          } else if (res?.styling?.templateId) {
+            setTemplateId(res.styling.templateId);
+          } else {
+            setTemplateId('harshit');
+          }
+          if (tailoredStyling?.options) {
+            setOptions(tailoredStyling.options);
+          } else if (res?.styling?.options) {
+            setOptions(res.styling.options);
+          } else {
+            setOptions({
+              fontFamily: 'Inter',
+              fontSize: 'standard',
+              spacing: 'standard',
+              accentColor: '#0f172a',
+            });
+          }
           setHasUnsavedChanges(false);
-          onConsumePreselectedJob?.();
           return;
         }
       }
@@ -215,10 +238,43 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   };
 
   useEffect(() => {
-    if (activeProfileId) {
-      fetchResumeData(activeProfileId, preselectedJobId);
-    }
+    if (!activeProfileId) return;
+    const plan = resolveResumeStudioFetchPlan({
+      activeProfileId,
+      preselectedJobId,
+      lastLoadedProfileId: lastLoadedProfileRef.current,
+      isExplicitProfileSwitch: explicitProfileSwitchRef.current,
+    });
+    explicitProfileSwitchRef.current = false;
+    if (!plan.shouldFetch) return;
+    lastLoadedProfileRef.current = activeProfileId;
+    fetchResumeData(activeProfileId, plan.preserveTailoredJobId);
   }, [activeProfileId, preselectedJobId]);
+
+  // Explicit profile switch ALWAYS displays that profile's Master Resume
+  const handleSwitchProfile = (newProfileId: string) => {
+    explicitProfileSwitchRef.current = true;
+    onConsumePreselectedJob?.();
+    setSelectedSource('master');
+    setCurrentTailored(null);
+    setHasUnsavedChanges(false);
+    setActiveProfileId(newProfileId);
+    if (newProfileId === activeProfileId) {
+      explicitProfileSwitchRef.current = false;
+      if (masterResume?.styling) {
+        if (masterResume.styling.templateId) setTemplateId(masterResume.styling.templateId);
+        if (masterResume.styling.options) setOptions(masterResume.styling.options);
+      } else {
+        setTemplateId('harshit');
+        setOptions({
+          fontFamily: 'Inter',
+          fontSize: 'standard',
+          spacing: 'standard',
+          accentColor: '#0f172a',
+        });
+      }
+    }
+  };
 
   // Handle source switch (master vs tailored job resume)
   const handleSourceChange = async (val: string) => {
@@ -506,6 +562,17 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
       {/* Top Studio Control Bar */}
       <header className="px-5 py-3 bg-white border-b border-[#e2e8f0] flex flex-wrap items-center justify-between gap-4 z-20">
         <div className="flex items-center gap-3">
+          {onBackStep && (
+            <button
+              type="button"
+              onClick={onBackStep}
+              className="curator-btn-ghost px-2.5 py-1.5 text-xs gap-1"
+              title="Back to Step 3: Tailor & Review"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Tailor</span>
+            </button>
+          )}
           <div className="p-2 bg-gradient-to-br from-[#4f46e5] to-[#8b5cf6] rounded-lg shadow-md shadow-indigo-500/20">
             <Layers className="w-5 h-5 text-white" />
           </div>
@@ -531,10 +598,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
               <span className="text-xs text-[#64748b] font-medium">Profile:</span>
               <select
                 value={activeProfileId}
-                onChange={(e) => {
-                  onConsumePreselectedJob?.();
-                  setActiveProfileId(e.target.value);
-                }}
+                onChange={(e) => handleSwitchProfile(e.target.value)}
                 className="bg-transparent text-xs font-semibold text-[#0f172a] focus:outline-none cursor-pointer max-w-[180px] truncate pr-1"
                 title="Switch profile to display that profile's specific Master Resume"
               >
@@ -574,7 +638,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                 {activeProfile ? `${activeProfile.name} — Master Resume` : 'Master Resume (Default)'}
               </option>
               {jobs
-                .filter((j) => j.status === 'tailoring' || j.status === 'applied')
+                .filter((j) => j.status === 'tailoring' || j.status === 'applied' || j.id === selectedSource)
                 .map((j) => (
                   <option key={j.id} value={j.id} className="bg-white text-[#0f172a]">
                     Tailored: {j.company} - {j.title}
@@ -1050,10 +1114,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
         <ProfileModal
           profiles={profiles}
           activeProfileId={activeProfileId}
-          onSelectProfile={(id) => {
-            onConsumePreselectedJob?.();
-            setActiveProfileId(id);
-          }}
+          onSelectProfile={handleSwitchProfile}
           onProfilesChanged={loadProfiles}
           onClose={() => setShowProfileModal(false)}
         />
