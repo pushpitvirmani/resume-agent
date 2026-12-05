@@ -13,18 +13,25 @@ import {
   CheckCircle2,
   AlertCircle,
   Download,
-  Layers
+  Layers,
+  ArrowRight
 } from 'lucide-react';
 import { api } from '../services/api';
 import { JobItem, ScraperStatus } from '../types';
 
 interface JobsFeedPanelProps {
+  selectedJobId?: string | null;
+  onSelectJob?: (job: JobItem) => void;
+  onNextStep?: () => void;
   onTailorJobs?: (jobIds: string[]) => void;
   onOpenInResumeBuilder?: (jobId: string) => void;
   onNavigateToTailor?: (jobId: string) => void;
 }
 
 export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
+  selectedJobId,
+  onSelectJob,
+  onNextStep,
   onTailorJobs,
   onOpenInResumeBuilder,
   onNavigateToTailor
@@ -36,6 +43,13 @@ export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
   const [selectedJobIds, setSelectedJobIds] = useState<string[]>([]);
   const [batchExporting, setBatchExporting] = useState<boolean>(false);
   const [activeJob, setActiveJob] = useState<JobItem | null>(null);
+
+  const selectActiveJob = (job: JobItem | null) => {
+    setActiveJob(job);
+    if (job) {
+      onSelectJob?.(job);
+    }
+  };
 
   const handleBatchExportDocx = async () => {
     if (selectedJobIds.length === 0) return;
@@ -89,8 +103,13 @@ export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
         if (settingsData.keywords) setScrapeKeyword(settingsData.keywords);
         if (settingsData.location) setScrapeLocation(settingsData.location);
       }
-      if (data.length > 0 && !activeJob) {
-        setActiveJob(data[0]);
+      if (data.length > 0) {
+        const matched = selectedJobId ? data.find((j) => j.id === selectedJobId) : undefined;
+        if (matched) {
+          setActiveJob(matched);
+        } else if (!activeJob) {
+          selectActiveJob(data[0]);
+        }
       }
     } finally {
       setLoading(false);
@@ -103,6 +122,15 @@ export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (selectedJobId && activeJob?.id !== selectedJobId) {
+      const matched = jobs.find((j) => j.id === selectedJobId);
+      if (matched) {
+        setActiveJob(matched);
+      }
+    }
+  }, [selectedJobId, jobs]);
 
   // Poll scraper if running
   useEffect(() => {
@@ -125,7 +153,7 @@ export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
                   !activeJob ||
                   !refreshed.some((j) => j.id === activeJob.id))
               ) {
-                setActiveJob(refreshed[0]);
+                selectActiveJob(refreshed[0]);
               }
             }
           }
@@ -182,7 +210,7 @@ export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
     try {
       const created = await api.createJob(newJob);
       setJobs([created, ...jobs]);
-      setActiveJob(created);
+      selectActiveJob(created);
       setShowAddModal(false);
       setNewJob({ title: '', company: '', location: 'Remote', url: '', description: '' });
     } catch (err: any) {
@@ -327,7 +355,7 @@ export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
                 return (
                   <div
                     key={job.id}
-                    onClick={() => setActiveJob(job)}
+                    onClick={() => selectActiveJob(job)}
                     className={`p-3.5 cursor-pointer transition-all flex items-start space-x-3 ${
                       isActive
                         ? 'bg-indigo-50/50 border-l-2 border-[#4f46e5]'
@@ -392,7 +420,7 @@ export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
         <div className="lg:col-span-7 bg-white rounded-xl border border-[#e2e8f0] shadow-curator-card flex flex-col overflow-hidden">
           {activeJob ? (
             <div className="flex flex-col h-full">
-              <div className="p-4 border-b border-[#e2e8f0] bg-[#faf8ff] flex items-start justify-between">
+              <div className="p-4 border-b border-[#e2e8f0] bg-[#faf8ff] flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="font-display text-base font-bold text-[#0f172a]">{activeJob.title}</h3>
                   <div className="flex items-center space-x-3 text-xs text-[#64748b] mt-1">
@@ -407,14 +435,33 @@ export const JobsFeedPanel: React.FC<JobsFeedPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {onNextStep && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectJob?.(activeJob);
+                        onNextStep();
+                      }}
+                      className="curator-btn-primary px-3.5 py-1.5 text-xs font-semibold gap-1.5"
+                      title="Proceed to Step 2: Select or customize your Master Resume profile"
+                    >
+                      <span>Next: Select Profile</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
                   {onNavigateToTailor && (
                     <button
                       onClick={() => onNavigateToTailor(activeJob.id)}
-                      className="curator-btn-primary px-3 py-1.5 text-xs font-semibold gap-1.5"
+                      className={
+                        onNextStep
+                          ? 'curator-btn-secondary px-3 py-1.5 text-xs gap-1.5'
+                          : 'curator-btn-primary px-3 py-1.5 text-xs font-semibold gap-1.5'
+                      }
                       title="Navigate to Tailor & Review with this job selected by default"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
+                      <Sparkles className={`w-3.5 h-3.5 ${onNextStep ? 'text-[#4f46e5]' : ''}`} />
                       <span>Tailor & Review</span>
                     </button>
                   )}
