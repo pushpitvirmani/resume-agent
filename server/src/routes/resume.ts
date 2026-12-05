@@ -4,6 +4,7 @@ import pdfParse from 'pdf-parse';
 import mammoth from 'mammoth';
 import prisma from '../db.js';
 import { resumeProfileSchema, MasterResumeProfile } from '../types/resume.js';
+import { parseUploadedResumeText } from '../services/resumeParser.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -274,72 +275,53 @@ router.post('/upload', upload.single('resume'), async (req, res) => {
       return res.status(400).json({ error: 'Could not extract text from uploaded document' });
     }
 
-    // Heuristic extraction for quick population
-    const lines = extractedText.split('\n').map((l) => l.trim()).filter(Boolean);
-    const name = lines[0] || 'Imported Candidate';
-    const emailMatch = extractedText.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
-    const email = emailMatch ? emailMatch[0] : 'candidate@example.com';
-    const phoneMatch = extractedText.match(/(?:\+?\d{1,3}[ -]?)?\(?\d{3}\)?[ -]?\d{3}[ -]?\d{4}|\+91[ -]?\d{10}/);
-    const phone = phoneMatch ? phoneMatch[0] : '';
-    const linkedinMatch = extractedText.match(/linkedin\.com\/in\/[a-zA-Z0-9_-]+/);
-    const linkedinUrl = linkedinMatch ? `https://${linkedinMatch[0]}` : '';
+    // Parse full structured resume (Contact, Summary, Experience, Projects, Skills, Education, Certifications)
+    const parsedResume = await parseUploadedResumeText(extractedText);
 
     const profileId = (req.query.profileId as string) || (req.body?.profileId as string) || 'default';
     const existing = await prisma.masterResume.findFirst({ where: { profileId } });
-    const currentProfile: MasterResumeProfile = existing ? formatResumeResponse(existing) : {
-      name,
-      email,
-      summary: '',
-      experience: [],
-      projects: [],
-      skills: [],
-      education: []
-    };
-
-    const updatedProfile: MasterResumeProfile = {
-      ...currentProfile,
-      name: name.length < 50 ? name : currentProfile.name,
-      email,
-      phone: phone || currentProfile.phone,
-      linkedinUrl: linkedinUrl || currentProfile.linkedinUrl,
-      summary: currentProfile.summary || extractedText.slice(0, 400)
-    };
 
     let saved;
     if (existing) {
       saved = await prisma.masterResume.update({
         where: { id: existing.id },
         data: {
-          name: updatedProfile.name,
-          email: updatedProfile.email,
-          phone: updatedProfile.phone,
-          location: updatedProfile.location,
-          linkedinUrl: updatedProfile.linkedinUrl,
-          portfolioUrl: updatedProfile.portfolioUrl,
-          summary: updatedProfile.summary,
-          experience: JSON.stringify(updatedProfile.experience),
-          projects: JSON.stringify(updatedProfile.projects),
-          skills: JSON.stringify(updatedProfile.skills),
-          education: JSON.stringify(updatedProfile.education),
-          certifications: JSON.stringify(updatedProfile.certifications || []),
+          name: parsedResume.name,
+          email: parsedResume.email,
+          phone: parsedResume.phone || '',
+          location: parsedResume.location || '',
+          linkedinUrl: parsedResume.linkedinUrl || '',
+          portfolioUrl: parsedResume.portfolioUrl || '',
+          summary: parsedResume.summary || '',
+          experience: JSON.stringify(parsedResume.experience || []),
+          projects: JSON.stringify(parsedResume.projects || []),
+          skills: JSON.stringify(parsedResume.skills || []),
+          education: JSON.stringify(parsedResume.education || []),
+          certifications: JSON.stringify(parsedResume.certifications || []),
         }
+      });
+
+      // Clear obsolete TailoredResume snapshots tied to the previous resume on this profile
+      // so Tailor & Review Studio and Resume Studio reflect the newly imported resume cleanly
+      await prisma.tailoredResume.deleteMany({
+        where: { masterResumeId: existing.id },
       });
     } else {
       saved = await prisma.masterResume.create({
         data: {
           profileId,
-          name: updatedProfile.name,
-          email: updatedProfile.email,
-          phone: updatedProfile.phone,
-          location: updatedProfile.location,
-          linkedinUrl: updatedProfile.linkedinUrl,
-          portfolioUrl: updatedProfile.portfolioUrl,
-          summary: updatedProfile.summary,
-          experience: JSON.stringify(updatedProfile.experience),
-          projects: JSON.stringify(updatedProfile.projects),
-          skills: JSON.stringify(updatedProfile.skills),
-          education: JSON.stringify(updatedProfile.education),
-          certifications: JSON.stringify(updatedProfile.certifications || []),
+          name: parsedResume.name,
+          email: parsedResume.email,
+          phone: parsedResume.phone || '',
+          location: parsedResume.location || '',
+          linkedinUrl: parsedResume.linkedinUrl || '',
+          portfolioUrl: parsedResume.portfolioUrl || '',
+          summary: parsedResume.summary || '',
+          experience: JSON.stringify(parsedResume.experience || []),
+          projects: JSON.stringify(parsedResume.projects || []),
+          skills: JSON.stringify(parsedResume.skills || []),
+          education: JSON.stringify(parsedResume.education || []),
+          certifications: JSON.stringify(parsedResume.certifications || []),
         }
       });
     }

@@ -35,11 +35,17 @@ import {
   TailoredContent,
   RenderableResume,
   TemplateId,
+  TemplateMetadata,
   TemplateStyleOptions,
   ResumeStyling,
   ProfileItem
 } from '../types';
 import { ResumeDocument, TEMPLATES_CATALOG } from './templates';
+import {
+  getResolvedEnhancvOptions,
+  isEnhancvTemplateId,
+} from './templates/enhancv/enhancvConfig';
+import { EnhancvControlsPanel } from './EnhancvControlsPanel';
 import { ATSScoreEvaluator } from './ATSScoreEvaluator';
 import { ProfileModal } from './ProfileModal';
 import { RichBulletEditor } from './RichBulletEditor';
@@ -93,6 +99,31 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
     spacing: 'standard',
     accentColor: '#0f172a',
   });
+
+  // On-demand Enhancv templates state (loaded strictly on click of "Load more templates" or hydrating saved Enhancv resume)
+  const [enhancvTemplates, setEnhancvTemplates] = useState<TemplateMetadata[]>([]);
+  const [enhancvLoaded, setEnhancvLoaded] = useState<boolean>(false);
+  const [loadingEnhancv, setLoadingEnhancv] = useState<boolean>(false);
+
+  const handleLoadMoreTemplates = async () => {
+    if (enhancvLoaded || loadingEnhancv) return;
+    try {
+      setLoadingEnhancv(true);
+      const mod = await import('./templates/enhancv/EnhancvTemplates');
+      setEnhancvTemplates(mod.ENHANCV_TEMPLATES_CATALOG);
+      setEnhancvLoaded(true);
+    } catch (err) {
+      console.error('Failed to load Enhancv templates:', err);
+    } finally {
+      setLoadingEnhancv(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isEnhancvTemplateId(templateId) && !enhancvLoaded) {
+      handleLoadMoreTemplates();
+    }
+  }, [templateId, enhancvLoaded]);
 
   const handleExportDocx = async () => {
     if (!renderable) return;
@@ -371,6 +402,9 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
       };
     } else {
       const c = currentTailored.content;
+      const removedSet = new Set<string>(Array.isArray(c.removedLineIds) ? c.removedLineIds : []);
+      const masterExps = masterResume?.experience || [];
+      const projectsSource = Array.isArray(c.projects) ? c.projects : (masterResume?.projects || []);
       return {
         name: masterResume?.name || 'Pushpit Virmani',
         email: masterResume?.email || '',
@@ -378,17 +412,21 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
         location: masterResume?.location || '',
         linkedinUrl: masterResume?.linkedinUrl || '',
         portfolioUrl: masterResume?.portfolioUrl || '',
-        summary: c.summary || masterResume?.summary || '',
+        summary: removedSet.has('summary') ? '' : (c.summary || masterResume?.summary || ''),
         experience: (c.experience || []).map((exp, idx) => ({
-          id: String(idx),
+          id: exp.id || String(idx),
           company: exp.company,
           role: exp.role,
           location: exp.location || '',
-          startDate: '',
-          endDate: '',
-          bullets: (exp.bullets || []).map((b) =>
-            typeof b === 'string' ? b : b.tailored || b.original
-          ),
+          startDate: exp.startDate || masterExps[idx]?.startDate || '',
+          endDate: exp.endDate || masterExps[idx]?.endDate || '',
+          bullets: (exp.bullets || [])
+            .map((b, bIdx) => ({
+              lineId: typeof b === 'object' && b?.id ? b.id : `exp_${idx}_b_${bIdx}`,
+              text: typeof b === 'string' ? b : b.tailored || b.original,
+            }))
+            .filter((item) => !removedSet.has(item.lineId) && Boolean(item.text))
+            .map((item) => item.text),
         })),
         education: (masterResume?.education || []).map((edu) => ({
           id: edu.id,
@@ -398,14 +436,22 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
           graduationYear: edu.graduationYear,
           honors: edu.honors,
         })),
-        skills: c.skills || masterResume?.skills || [],
-        projects: (masterResume?.projects || []).map((p) => ({
-          id: p.id,
+        skills: (c.skills || masterResume?.skills || []).filter(
+          (_cat, sIdx) => !removedSet.has(`skill_${sIdx}`)
+        ),
+        projects: projectsSource.map((p, projIdx) => ({
+          id: p.id || String(projIdx),
           title: p.title,
           role: p.role,
           tools: p.tools || [],
           link: p.link,
-          bullets: p.bullets || [],
+          bullets: (p.bullets || [])
+            .map((b: any, bIdx: number) => ({
+              lineId: typeof b === 'object' && b?.id ? b.id : `proj_${projIdx}_b_${bIdx}`,
+              text: typeof b === 'string' ? b : b.tailored || b.original,
+            }))
+            .filter((item: { lineId: string; text: string }) => !removedSet.has(item.lineId) && Boolean(item.text))
+            .map((item: { text: string }) => item.text),
         })),
         certifications: masterResume?.certifications || [],
       };
@@ -436,6 +482,18 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
       ...prev,
       fontSize: 'compact',
       spacing: 'compact',
+      ...(isEnhancvTemplateId(templateId)
+        ? {
+            enhancv: {
+              ...getResolvedEnhancvOptions(prev, templateId),
+              fontSizeStep: 0,
+              lineHeightOption: 0,
+              marginOption: 0,
+              pageMarginOption: 1,
+              headerExtraSpacing: 0,
+            },
+          }
+        : {}),
     }));
     setHasUnsavedChanges(true);
   };
@@ -546,8 +604,11 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   // Active profile item
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
 
-  // Active template metadata
-  const activeTemplateMeta = TEMPLATES_CATALOG.find((t) => t.id === templateId) || TEMPLATES_CATALOG[0];
+  // Active template metadata across core + loaded Enhancv catalogs
+  const isEnhancvSelected = isEnhancvTemplateId(templateId);
+  const allLoadedTemplates = enhancvLoaded ? [...TEMPLATES_CATALOG, ...enhancvTemplates] : TEMPLATES_CATALOG;
+  const activeTemplateMeta =
+    allLoadedTemplates.find((t) => t.id === templateId) || TEMPLATES_CATALOG[0];
 
   return (
     <div className="flex flex-col h-full bg-[#faf8ff] text-[#0f172a] overflow-hidden relative">
@@ -718,7 +779,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
         </div>
       </header>
 
-      {/* 10-Template Carousel Ribbon */}
+      {/* Template Carousel Ribbon (Core 10 + On-Demand Enhancv 17) */}
       <div className="bg-[#faf8ff] border-b border-[#e2e8f0] px-5 py-2.5 overflow-x-auto scrollbar-thin">
         <div className="flex items-center gap-2.5 min-w-max">
           <span className="text-[11px] font-mono font-bold text-[#64748b] uppercase tracking-wider mr-1">
@@ -754,6 +815,69 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
               </button>
             );
           })}
+
+          {!enhancvLoaded ? (
+            <button
+              type="button"
+              onClick={handleLoadMoreTemplates}
+              disabled={loadingEnhancv}
+              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-indigo-50 text-[#4f46e5] border border-dashed border-[#4f46e5] shadow-sm transition-all cursor-pointer disabled:opacity-60"
+              title="Load 17 Enhancv resume templates with dedicated Enhancv editor controls"
+            >
+              {loadingEnhancv ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>{loadingEnhancv ? 'Loading Enhancv...' : 'Load more templates'}</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded font-mono bg-indigo-50 border border-indigo-200 text-[#4f46e5]">
+                +17 Enhancv
+              </span>
+            </button>
+          ) : (
+            <>
+              <div className="h-5 w-px bg-[#cbd5e1] mx-1" />
+              <span className="text-[10px] font-mono font-bold text-[#8b5cf6] uppercase tracking-wider">
+                Enhancv ({enhancvTemplates.length}):
+              </span>
+              {enhancvTemplates.map((tpl) => {
+                const isSelected = templateId === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    onClick={() => {
+                      setTemplateId(tpl.id);
+                      setOptions((prev) => ({
+                        ...prev,
+                        enhancv: getResolvedEnhancvOptions(prev, tpl.id),
+                      }));
+                      setHasUnsavedChanges(true);
+                    }}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${
+                      isSelected
+                        ? 'bg-white border-[#8b5cf6] text-[#0f172a] shadow-sm ring-1 ring-purple-500/20 font-semibold'
+                        : 'bg-white/80 border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
+                    }`}
+                  >
+                    <div
+                      className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                      style={{ backgroundColor: tpl.accent }}
+                    />
+                    <span className="font-semibold">{tpl.name}</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
+                        isSelected
+                          ? 'bg-purple-50 text-[#8b5cf6] border border-purple-200'
+                          : 'bg-[#f1f5f9] text-[#64748b]'
+                      }`}
+                    >
+                      Enhancv
+                    </span>
+                  </button>
+                );
+              })}
+            </>
+          )}
         </div>
       </div>
 
@@ -856,146 +980,164 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             </div>
           </div>
 
-          {/* Font Family Options */}
-          <div>
-            <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
-              <Type className="w-3.5 h-3.5 text-[#4f46e5]" />
-              Font Typography
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              {[
-                { label: 'Inter (Clean)', value: 'Inter' },
-                { label: 'Plus Jakarta', value: 'Plus Jakarta Sans' },
-                { label: 'Roboto (Modern)', value: 'Roboto' },
-                { label: 'Garamond (Ivy)', value: 'Garamond' },
-                { label: 'Georgia (Serif)', value: 'Georgia' },
-                { label: 'JetBrains (Tech)', value: 'JetBrains Mono' },
-              ].map((f) => (
-                <button
-                  key={f.value}
-                  onClick={() => {
-                    setOptions({ ...options, fontFamily: f.value });
-                    setHasUnsavedChanges(true);
-                  }}
-                  className={`px-2.5 py-1.5 text-xs rounded-lg border text-left transition-all ${
-                    options.fontFamily === f.value
-                      ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
-                      : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* Conditional Editor Controls: Separate Enhancv Section vs Standard Controls */}
+          {isEnhancvSelected ? (
+            <EnhancvControlsPanel
+              templateId={templateId}
+              enhancv={getResolvedEnhancvOptions(options, templateId)}
+              onChange={(nextEnhancv) => {
+                setOptions((prev) => ({
+                  ...prev,
+                  accentColor: nextEnhancv.secondaryColor || prev.accentColor,
+                  enhancv: nextEnhancv,
+                }));
+                setHasUnsavedChanges(true);
+              }}
+            />
+          ) : (
+            <>
+              {/* Font Family Options */}
+              <div>
+                <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
+                  <Type className="w-3.5 h-3.5 text-[#4f46e5]" />
+                  Font Typography
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    { label: 'Inter (Clean)', value: 'Inter' },
+                    { label: 'Plus Jakarta', value: 'Plus Jakarta Sans' },
+                    { label: 'Roboto (Modern)', value: 'Roboto' },
+                    { label: 'Garamond (Ivy)', value: 'Garamond' },
+                    { label: 'Georgia (Serif)', value: 'Georgia' },
+                    { label: 'JetBrains (Tech)', value: 'JetBrains Mono' },
+                  ].map((f) => (
+                    <button
+                      key={f.value}
+                      onClick={() => {
+                        setOptions({ ...options, fontFamily: f.value });
+                        setHasUnsavedChanges(true);
+                      }}
+                      className={`px-2.5 py-1.5 text-xs rounded-lg border text-left transition-all ${
+                        options.fontFamily === f.value
+                          ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
+                          : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {/* Sizing & Density Preset */}
-          <div>
-            <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-[#4f46e5]" />
-              Font Size & Density
-            </label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { id: 'compact', label: 'Compact (9.5pt)' },
-                { id: 'standard', label: 'Standard (10.5pt)' },
-                { id: 'relaxed', label: 'Roomy (11.5pt)' },
-              ].map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => {
-                    setOptions({ ...options, fontSize: s.id as any });
-                    setHasUnsavedChanges(true);
-                  }}
-                  className={`px-2 py-1.5 text-[11px] rounded-lg border text-center transition-all ${
-                    options.fontSize === s.id
-                      ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
-                      : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            <p className="text-[10px] text-[#94a3b8] mt-1 font-mono">
-              *Preserves safe ATS readability threshold (9pt / 12px).
-            </p>
-          </div>
+              {/* Sizing & Density Preset */}
+              <div>
+                <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-[#4f46e5]" />
+                  Font Size & Density
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'compact', label: 'Compact (9.5pt)' },
+                    { id: 'standard', label: 'Standard (10.5pt)' },
+                    { id: 'relaxed', label: 'Roomy (11.5pt)' },
+                  ].map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() => {
+                        setOptions({ ...options, fontSize: s.id as any });
+                        setHasUnsavedChanges(true);
+                      }}
+                      className={`px-2 py-1.5 text-[11px] rounded-lg border text-center transition-all ${
+                        options.fontSize === s.id
+                          ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
+                          : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[10px] text-[#94a3b8] mt-1 font-mono">
+                  *Preserves safe ATS readability threshold (9pt / 12px).
+                </p>
+              </div>
 
-          {/* Vertical Spacing Preset */}
-          <div>
-            <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
-              <Maximize2 className="w-3.5 h-3.5 text-[#4f46e5]" />
-              Vertical Line Spacing
-            </label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { id: 'compact', label: 'Compact (1.35)' },
-                { id: 'standard', label: 'Standard (1.5)' },
-                { id: 'roomy', label: 'Roomy (1.65)' },
-              ].map((sp) => (
-                <button
-                  key={sp.id}
-                  onClick={() => {
-                    setOptions({ ...options, spacing: sp.id as any });
-                    setHasUnsavedChanges(true);
-                  }}
-                  className={`px-2 py-1.5 text-[11px] rounded-lg border text-center transition-all ${
-                    options.spacing === sp.id
-                      ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
-                      : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
-                  }`}
-                >
-                  {sp.label}
-                </button>
-              ))}
-            </div>
-          </div>
+              {/* Vertical Spacing Preset */}
+              <div>
+                <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
+                  <Maximize2 className="w-3.5 h-3.5 text-[#4f46e5]" />
+                  Vertical Line Spacing
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'compact', label: 'Compact (1.35)' },
+                    { id: 'standard', label: 'Standard (1.5)' },
+                    { id: 'roomy', label: 'Roomy (1.65)' },
+                  ].map((sp) => (
+                    <button
+                      key={sp.id}
+                      onClick={() => {
+                        setOptions({ ...options, spacing: sp.id as any });
+                        setHasUnsavedChanges(true);
+                      }}
+                      className={`px-2 py-1.5 text-[11px] rounded-lg border text-center transition-all ${
+                        options.spacing === sp.id
+                          ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold shadow-sm'
+                          : 'bg-[#faf8ff] border-[#e2e8f0] text-[#64748b] hover:bg-white hover:text-[#0f172a]'
+                      }`}
+                    >
+                      {sp.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {/* Accent Color Palette */}
-          <div>
-            <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
-              <Palette className="w-3.5 h-3.5 text-[#4f46e5]" />
-              Theme Accent Color
-            </label>
-            <div className="flex items-center gap-2 flex-wrap">
-              {[
-                { name: 'Charcoal Slate', color: '#0f172a' },
-                { name: 'Curator Electric Indigo', color: '#4f46e5' },
-                { name: 'Apple Deep Blue', color: '#1e3a8a' },
-                { name: 'McKinsey Ocean', color: '#0369a1' },
-                { name: 'Curator Emerald', color: '#10b981' },
-                { name: 'Synthetic Violet', color: '#8b5cf6' },
-                { name: 'YC Crimson Orange', color: '#ea580c' },
-                { name: 'Klarna Teal', color: '#0d9488' },
-              ].map((c) => (
-                <button
-                  key={c.color}
-                  onClick={() => {
-                    setOptions({ ...options, accentColor: c.color });
-                    setHasUnsavedChanges(true);
-                  }}
-                  style={{ backgroundColor: c.color }}
-                  title={c.name}
-                  className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                    options.accentColor === c.color
-                      ? 'scale-125 border-[#0f172a] shadow-md ring-2 ring-indigo-200'
-                      : 'border-white hover:scale-110 shadow-sm'
-                  }`}
-                />
-              ))}
-              <input
-                type="color"
-                value={options.accentColor}
-                onChange={(e) => {
-                  setOptions({ ...options, accentColor: e.target.value });
-                  setHasUnsavedChanges(true);
-                }}
-                className="w-6 h-6 rounded-full border border-[#cbd5e1] cursor-pointer bg-transparent"
-                title="Custom Color"
-              />
-            </div>
-          </div>
+              {/* Accent Color Palette */}
+              <div>
+                <label className="block text-xs font-semibold text-[#0f172a] mb-2 flex items-center gap-1.5">
+                  <Palette className="w-3.5 h-3.5 text-[#4f46e5]" />
+                  Theme Accent Color
+                </label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {[
+                    { name: 'Charcoal Slate', color: '#0f172a' },
+                    { name: 'Curator Electric Indigo', color: '#4f46e5' },
+                    { name: 'Apple Deep Blue', color: '#1e3a8a' },
+                    { name: 'McKinsey Ocean', color: '#0369a1' },
+                    { name: 'Curator Emerald', color: '#10b981' },
+                    { name: 'Synthetic Violet', color: '#8b5cf6' },
+                    { name: 'YC Crimson Orange', color: '#ea580c' },
+                    { name: 'Klarna Teal', color: '#0d9488' },
+                  ].map((c) => (
+                    <button
+                      key={c.color}
+                      onClick={() => {
+                        setOptions({ ...options, accentColor: c.color });
+                        setHasUnsavedChanges(true);
+                      }}
+                      style={{ backgroundColor: c.color }}
+                      title={c.name}
+                      className={`w-6 h-6 rounded-full border-2 transition-transform ${
+                        options.accentColor === c.color
+                          ? 'scale-125 border-[#0f172a] shadow-md ring-2 ring-indigo-200'
+                          : 'border-white hover:scale-110 shadow-sm'
+                      }`}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={options.accentColor}
+                    onChange={(e) => {
+                      setOptions({ ...options, accentColor: e.target.value });
+                      setHasUnsavedChanges(true);
+                    }}
+                    className="w-6 h-6 rounded-full border border-[#cbd5e1] cursor-pointer bg-transparent"
+                    title="Custom Color"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Quick ATS Match Metric */}
           {renderable && (
@@ -1003,6 +1145,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
               <ATSScoreEvaluator
                 resume={renderable}
                 options={options}
+                templateId={templateId}
               />
             </div>
           )}

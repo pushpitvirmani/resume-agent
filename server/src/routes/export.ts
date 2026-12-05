@@ -44,13 +44,18 @@ async function resolveExportData(
   }
 
   if (body.jobId) {
-    const job = await prisma.job.findUnique({
-      where: { id: body.jobId }
-    });
+    const isGeneralJob = body.jobId === 'general';
+    const job = isGeneralJob
+      ? null
+      : await prisma.job.findUnique({
+          where: { id: body.jobId }
+        });
 
-    if (!job) {
+    if (!isGeneralJob && !job) {
       throw new Error(`Job with ID ${body.jobId} not found`);
     }
+
+    const jobCompanyLabel = job?.company || 'General';
 
     const tailoredResume = await prisma.tailoredResume.findFirst({
       where: { jobId: body.jobId }
@@ -64,6 +69,9 @@ async function resolveExportData(
 
     if (tailoredResume) {
       const content = JSON.parse(tailoredResume.content);
+      const removedSet = new Set<string>(
+        Array.isArray(content.removedLineIds) ? content.removedLineIds : []
+      );
       if (!resolvedStyling && content.styling) {
         resolvedStyling = content.styling;
       }
@@ -71,16 +79,46 @@ async function resolveExportData(
         try { resolvedStyling = JSON.parse(master.styling); } catch {}
       }
 
-      const experience = (content.experience || []).map((exp: any) => ({
+      const masterExps: any[] = master?.experience ? JSON.parse(master.experience) : [];
+      const experience = (content.experience || []).map((exp: any, expIdx: number) => ({
         company: exp.company,
         role: exp.role,
         location: exp.location || '',
-        startDate: exp.startDate || '',
-        endDate: exp.endDate || '',
-        bullets: (exp.bullets || []).map((b: any) =>
-          typeof b === 'string' ? b : b.tailored || b.original
-        )
+        startDate: exp.startDate || masterExps[expIdx]?.startDate || '',
+        endDate: exp.endDate || masterExps[expIdx]?.endDate || '',
+        bullets: (exp.bullets || [])
+          .map((b: any, bIdx: number) => ({
+            lineId: typeof b === 'object' && b?.id ? b.id : `exp_${expIdx}_b_${bIdx}`,
+            text: typeof b === 'string' ? b : b.tailored || b.original,
+          }))
+          .filter((item: { lineId: string; text: string }) => !removedSet.has(item.lineId) && item.text)
+          .map((item: { text: string }) => item.text),
       }));
+
+      const projectsSource: any[] = Array.isArray(content.projects)
+        ? content.projects
+        : master?.projects
+        ? JSON.parse(master.projects)
+        : [];
+      const projects = projectsSource.map((proj: any, projIdx: number) => ({
+        id: proj.id || `proj_${projIdx}`,
+        title: proj.title,
+        role: proj.role || '',
+        tools: Array.isArray(proj.tools) ? proj.tools : [],
+        link: proj.link || '',
+        bullets: (proj.bullets || [])
+          .map((b: any, bIdx: number) => ({
+            lineId: typeof b === 'object' && b?.id ? b.id : `proj_${projIdx}_b_${bIdx}`,
+            text: typeof b === 'string' ? b : b.tailored || b.original,
+          }))
+          .filter((item: { lineId: string; text: string }) => !removedSet.has(item.lineId) && item.text)
+          .map((item: { text: string }) => item.text),
+      }));
+
+      const skillsSource: any[] = content.skills || (master?.skills ? JSON.parse(master.skills) : []);
+      const skills = skillsSource.filter(
+        (_cat: any, sIdx: number) => !removedSet.has(`skill_${sIdx}`)
+      );
 
       return {
         data: {
@@ -90,14 +128,14 @@ async function resolveExportData(
           location: master?.location || '',
           linkedinUrl: master?.linkedinUrl || '',
           portfolioUrl: master?.portfolioUrl || '',
-          summary: content.summary || master?.summary || '',
+          summary: removedSet.has('summary') ? '' : (content.summary || master?.summary || ''),
           experience,
-          skills: content.skills || (master?.skills ? JSON.parse(master.skills) : []),
+          skills,
           education: master?.education ? JSON.parse(master.education) : [],
-          projects: master?.projects ? JSON.parse(master.projects) : [],
+          projects,
           certifications: master?.certifications ? JSON.parse(master.certifications) : []
         },
-        filenameBase: `${sanitizeFilename(candidateName)}_${sanitizeFilename(job.company)}_Resume`,
+        filenameBase: `${sanitizeFilename(candidateName)}_${sanitizeFilename(jobCompanyLabel)}_Resume`,
         styling: resolvedStyling
       };
     } else if (master) {
@@ -120,7 +158,7 @@ async function resolveExportData(
           projects: master.projects ? JSON.parse(master.projects) : [],
           certifications: master.certifications ? JSON.parse(master.certifications) : []
         },
-        filenameBase: `${sanitizeFilename(candidateName)}_${sanitizeFilename(job.company)}_Resume`,
+        filenameBase: `${sanitizeFilename(candidateName)}_${sanitizeFilename(jobCompanyLabel)}_Resume`,
         styling: resolvedStyling
       };
     }

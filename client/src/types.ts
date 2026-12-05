@@ -121,11 +121,42 @@ export interface ScraperStatus {
   error: string | null;
 }
 
+export type TailorSuggestionAction = 'rewrite' | 'keep' | 'remove';
+
+export type TailorSuggestionTag =
+  | 'ATS Keyword'
+  | 'Quantify Impact'
+  | 'Action Verb'
+  | 'Conciseness'
+  | 'Relevance';
+
+export interface TailorLineSuggestion {
+  id: string;
+  action: TailorSuggestionAction;
+  original_text: string;
+  suggested_text: string | null;
+  reason: string;
+  tags: TailorSuggestionTag[];
+  needs_user_input: boolean;
+}
+
+export interface TailorLineReviewOutput {
+  overall_match_score: number;
+  missing_critical_keywords: string[];
+  suggestions: TailorLineSuggestion[];
+}
+
 export interface TailoredBulletDiff {
+  id?: string;
   original: string;
   tailored: string;
   changes?: string;
   alternatives?: string[];
+  action?: TailorSuggestionAction;
+  suggested_text?: string | null;
+  reason?: string;
+  tags?: TailorSuggestionTag[];
+  needs_user_input?: boolean;
 }
 
 export interface TailoredExperienceItem {
@@ -133,12 +164,25 @@ export interface TailoredExperienceItem {
   company: string;
   role: string;
   location: string;
+  startDate?: string;
+  endDate?: string;
+  isCurrent?: boolean;
+  bullets: (TailoredBulletDiff | string)[];
+}
+
+export interface TailoredProjectItem {
+  id: string;
+  title: string;
+  role: string;
+  tools: string[];
+  link?: string;
   bullets: (TailoredBulletDiff | string)[];
 }
 
 export interface TailoredContent {
   summary: string;
   experience: TailoredExperienceItem[];
+  projects?: TailoredProjectItem[];
   skills: Array<{ category: string; skills: string[] }>;
   atsAnalysis?: {
     score: number;
@@ -146,6 +190,10 @@ export interface TailoredContent {
     missingKeywords: string[];
     summaryFeedback?: string;
   };
+  lineReview?: TailorLineReviewOutput;
+  summarySuggestion?: TailorLineSuggestion;
+  skillSuggestions?: Array<TailorLineSuggestion & { category: string }>;
+  removedLineIds?: string[];
   appliedSections?: string[];
   appliedMap?: Record<string, string>;
   styling?: ResumeStyling;
@@ -174,6 +222,25 @@ export interface TailoredResumeItem {
   updatedAt: string;
 }
 
+export type EnhancvTemplateId =
+  | 'enhancv_double'
+  | 'enhancv_ivyleague'
+  | 'enhancv_elegant'
+  | 'enhancv_crest'
+  | 'enhancv_imprint'
+  | 'enhancv_newcondensed'
+  | 'enhancv_polished'
+  | 'enhancv_stockholm'
+  | 'enhancv_double_colored'
+  | 'enhancv_timeline'
+  | 'enhancv_flipped_modern'
+  | 'enhancv_single'
+  | 'enhancv_condensed'
+  | 'enhancv_multicolumn'
+  | 'enhancv_classic'
+  | 'enhancv_high_performer'
+  | 'enhancv_minimal';
+
 export type TemplateId =
   | 'harshit'
   | 'minimalist'
@@ -184,7 +251,71 @@ export type TemplateId =
   | 'growth'
   | 'enterprise'
   | 'compact'
-  | 'nordic';
+  | 'nordic'
+  | EnhancvTemplateId;
+
+export type EnhancvFontHeading =
+  | 'rubik'
+  | 'arimo'
+  | 'lato'
+  | 'raleway'
+  | 'bitter'
+  | 'exolocked'
+  | 'chivolocked'
+  | 'tinos'
+  | 'montserratlocked'
+  | 'oswaldlocked'
+  | 'volkhov'
+  | 'gelasio'
+  | 'ebgaramond'
+  | 'cormorantgaramond';
+
+export type EnhancvSectionKey =
+  | 'summary'
+  | 'experience'
+  | 'projects'
+  | 'skills'
+  | 'education'
+  | 'certifications';
+
+export interface EnhancvStyleOptions {
+  // Header fields & toggles (Enhancv HEADER DSL)
+  headerTitle: string;
+  extraField: string;
+  showTitle: boolean;
+  uppercaseName: boolean;
+  showEmail: boolean;
+  showPhone: boolean;
+  showLocation: boolean;
+  showLink: boolean;
+  photoStyle: 'none' | 'round' | 'rect';
+  // Style tokens (Enhancv STYLE DSL)
+  primaryColor: string;
+  secondaryColor: string;
+  fontHeading: EnhancvFontHeading;
+  fontSizeStep: number; // 0-4
+  lineHeightOption: number; // 0-2
+  marginOption: number; // 0-4
+  pageMarginOption: number; // 0-4
+  columnLayoutOption: number; // 0-3
+  headerExtraSpacing: number; // 0-4
+  isMonthName: boolean;
+  // Section & item options (Enhancv section-options & vis-options)
+  summaryShowTitle: boolean;
+  skillsLayoutMode: 'tags' | 'compact' | 'bullets';
+  skillsShowBulletMarker: boolean;
+  skillsSurroundingBorder: boolean;
+  experienceShowLocation: boolean;
+  experienceShowDateRange: boolean;
+  educationShowGpa: boolean;
+  educationShowLocation: boolean;
+  educationShowDateRange: boolean;
+  // Section order, titles, visibility & column split
+  hiddenSections: EnhancvSectionKey[];
+  sectionTitles: Record<EnhancvSectionKey, string>;
+  sectionOrder: EnhancvSectionKey[];
+  sidebarSections: EnhancvSectionKey[];
+}
 
 export interface ProfileItem {
   id: string;
@@ -202,6 +333,8 @@ export interface TemplateMetadata {
   tagline: string;
   accent: string;
   bestFor: string;
+  source?: 'core' | 'enhancv';
+  enhancvSlug?: string;
 }
 
 export interface TemplateStyleOptions {
@@ -209,6 +342,7 @@ export interface TemplateStyleOptions {
   fontSize: 'compact' | 'standard' | 'relaxed';
   spacing: 'compact' | 'standard' | 'roomy';
   accentColor: string;
+  enhancv?: EnhancvStyleOptions;
 }
 
 export interface RenderableResume {
@@ -254,4 +388,47 @@ export interface RenderableResume {
     issuer: string;
     year?: string;
   }>;
+}
+
+export interface CoachClarifyingQuestion {
+  id: string;
+  roleIndex: number;
+  company: string;
+  role: string;
+  question: string;
+  whyAsked: string;
+}
+
+export interface CoachWorkExSuggestion {
+  id: string;
+  type: 'improved_existing' | 'extra_new';
+  roleIndex: number;
+  company: string;
+  role: string;
+  bulletIndex?: number;
+  originalBullet?: string;
+  suggestedBullet: string;
+  rationale: string;
+}
+
+export interface CoachMemoryItem {
+  id: string;
+  profileId: string;
+  question: string;
+  answer: string;
+  roleContext: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CoachChatMessageItem {
+  id: string;
+  profileId: string;
+  jobId: string | null;
+  sender: 'user' | 'assistant';
+  mode: string | null;
+  content: string;
+  clarifyingQuestions: CoachClarifyingQuestion[];
+  suggestions: CoachWorkExSuggestion[];
+  createdAt: string;
 }

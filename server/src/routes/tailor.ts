@@ -12,9 +12,10 @@ import {
 const router = Router();
 
 const GenerateTailorSchema = z.object({
-  jobId: z.string().min(1, 'jobId is required'),
+  jobId: z.string().optional().nullable(),
   masterResumeId: z.string().optional(),
   model: z.string().optional(),
+  jobDescription: z.string().optional(),
 });
 
 const RefineTailorSchema = z.object({
@@ -33,7 +34,11 @@ router.post('/', async (req, res) => {
     }
 
     const tailoredResume = await generateTailoredResume(parse.data);
-    res.status(201).json({ ok: true, tailoredResume });
+    res.status(201).json({
+      ok: true,
+      tailoredResume,
+      lineReview: tailoredResume.lineReview || tailoredResume.content?.lineReview,
+    });
   } catch (error: any) {
     console.error('[API Tailor] Generation error:', error);
     res.status(500).json({ ok: false, error: error.message || 'Failed to tailor resume' });

@@ -4,6 +4,7 @@ import os from 'os';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { ExportResumeData } from './docxExport.js';
+import { renderEnhancvPdfHtml } from './enhancvExportHelper.js';
 
 const execAsync = promisify(exec);
 
@@ -67,6 +68,10 @@ const TEMPLATE_ACCENTS: Record<string, string> = {
 export function renderResumeHtml(data: ExportResumeData, styling?: any): string {
   const templateId = (styling?.templateId as string) || 'harshit';
   const options = styling?.options || {};
+
+  if (templateId.startsWith('enhancv_')) {
+    return renderEnhancvPdfHtml(data, templateId, options);
+  }
 
   const accent = options.accentColor || TEMPLATE_ACCENTS[templateId] || '#0f172a';
   const fontFamilyChoice = options.fontFamily || (templateId === 'ivyleague' ? 'Garamond' : 'Inter');

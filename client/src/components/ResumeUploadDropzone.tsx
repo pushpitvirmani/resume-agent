@@ -38,6 +38,9 @@ export const ResumeUploadDropzone: React.FC<ResumeUploadDropzoneProps> = ({ prof
       });
     } finally {
       setIsUploading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
     }
   };
 

@@ -74,7 +74,11 @@ export async function startScrape(customOptions?: Partial<ScrapeOptions>): Promi
         dateFrom,
         onProgress: (p) => {
           state.currentCount = p.current;
-          state.progress = `Found ${p.current} new job${p.current === 1 ? '' : 's'} (last 24h): ${p.title} at ${p.company}`;
+          if (p.stage === 'contingency') {
+            state.progress = `No exact "${keywords}" title match — fetching LinkedIn query result ${p.current} of ${p.total}: ${p.title} at ${p.company}`;
+          } else {
+            state.progress = `Found ${p.current} new exact-match job${p.current === 1 ? '' : 's'} (last 24h): ${p.title} at ${p.company}`;
+          }
         },
       });
 
@@ -83,10 +87,17 @@ export async function startScrape(customOptions?: Partial<ScrapeOptions>): Promi
         inserted: result.inserted,
         updated: result.updated,
       };
-      state.progress =
-        result.inserted > 0
-          ? `Completed: Fetched ${result.inserted} new "${keywords}" job${result.inserted === 1 ? '' : 's'} from the last 24 hours.`
-          : `Up to date: Checked ${result.scraped} matching "${keywords}" jobs from the last 24 hours (no newer postings found).`;
+      if (result.usedContingency) {
+        state.progress =
+          result.inserted > 0
+            ? `Completed (Query Contingency): 0 exact "${keywords}" matches — fetched ${result.inserted} LinkedIn search result${result.inserted === 1 ? '' : 's'} for your query.`
+            : `Up to date (Query Contingency): 0 exact "${keywords}" matches — checked ${result.scraped} LinkedIn search results (no newer postings found).`;
+      } else {
+        state.progress =
+          result.inserted > 0
+            ? `Completed: Fetched ${result.inserted} new exact-match "${keywords}" job${result.inserted === 1 ? '' : 's'} from the last 24 hours.`
+            : `Up to date: Checked ${result.scraped} exact-match "${keywords}" jobs from the last 24 hours (no newer postings found).`;
+      }
       state.lastRunAt = new Date().toISOString();
       console.log(`[Scheduler] Scrape finished successfully: ${JSON.stringify(state.lastResult)}`);
     } catch (err: any) {

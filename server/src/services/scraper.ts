@@ -7,7 +7,13 @@ export interface ScrapeOptions {
   maxJobs?: number;
   datePreset?: 'past_24h' | 'past_week' | 'past_month' | 'custom' | string;
   dateFrom?: string | Date;
-  onProgress?: (progress: { current: number; total: number; title?: string; company?: string }) => void;
+  onProgress?: (progress: {
+    current: number;
+    total: number;
+    title?: string;
+    company?: string;
+    stage?: string;
+  }) => void;
 }
 
 export interface ScrapedJobResult {
@@ -23,6 +29,7 @@ export interface ScrapeSummary {
   scraped: number;
   inserted: number;
   updated: number;
+  usedContingency?: boolean;
   jobs: ScrapedJobResult[];
 }
 
@@ -58,7 +65,7 @@ async function fetchWithRetry(url: string, maxRetries = 3): Promise<Response | n
 
       if (res.status === 429 || res.status >= 500) {
         if (attempt < maxRetries) {
-          const backoffMs = 1500 * Math.pow(2, attempt) + Math.floor(Math.random() * 600);
+          const backoffMs = 1400 * Math.pow(2, attempt) + Math.floor(Math.random() * 500);
           console.warn(`[Scraper] HTTP ${res.status} on attempt ${attempt + 1}, retrying in ${backoffMs}ms...`);
           await delay(backoffMs);
           continue;
@@ -68,7 +75,7 @@ async function fetchWithRetry(url: string, maxRetries = 3): Promise<Response | n
       return res;
     } catch (err) {
       if (attempt < maxRetries) {
-        const backoffMs = 1200 * Math.pow(2, attempt) + Math.floor(Math.random() * 500);
+        const backoffMs = 1200 * Math.pow(2, attempt) + Math.floor(Math.random() * 400);
         await delay(backoffMs);
         continue;
       }
@@ -90,14 +97,42 @@ function getDateParam(preset?: string, dateFrom?: string | Date): string {
     return `f_TPR=r${diffSec}`;
   }
 
-  // Default to last 1 day (24 hours) so manual scrape always fetches fresh jobs
   return 'f_TPR=r86400';
 }
 
 /**
- * Parses LinkedIn's relative time text (e.g. "14 hours ago", "35 minutes ago", "1 day ago")
- * for accurate sub-day timestamps, falling back to the <time datetime="..."> attribute.
+ * Splits multi-location inputs like "Bangalore, remote india" into clean LinkedIn location targets,
+ * mapping "remote <country>" -> location=<country> + f_WT=2 (LinkedIn's Remote filter).
  */
+function parseLocationTargets(rawLocation: string): Array<{ location: string; extraParams: string }> {
+  const parts = (rawLocation || 'Remote')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return [{ location: 'Worldwide', extraParams: '&f_WT=2' }];
+  }
+
+  const targets: Array<{ location: string; extraParams: string }> = [];
+  for (const part of parts) {
+    const lower = part.toLowerCase();
+    if (lower === 'remote') {
+      targets.push({ location: 'Worldwide', extraParams: '&f_WT=2' });
+    } else if (/\bremote\b/i.test(part)) {
+      const strippedCountry = part.replace(/\bremote\b/gi, '').replace(/[-()/]/g, ' ').replace(/\s+/g, ' ').trim();
+      targets.push({
+        location: strippedCountry || 'Worldwide',
+        extraParams: '&f_WT=2',
+      });
+    } else {
+      targets.push({ location: part, extraParams: '' });
+    }
+  }
+
+  return targets;
+}
+
 function parseLinkedInPostedDate(datetimeAttr?: string, relativeText?: string): { date: Date; ageHours: number | null } {
   const now = Date.now();
   const rel = (relativeText || '').toLowerCase().trim();
@@ -187,30 +222,28 @@ export function isExactKeywordMatch(title: string, description: string, targetKe
 
   for (const term of terms) {
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // Word-boundary regex matching (case-insensitive)
-    const wordBoundaryRegex = new RegExp(`(^|[^a-zA-Z0-9])${escaped}($|[^a-zA-Z0-9])`, 'i');
+    const wordBoundaryRegex = new RegExp(`(^|[^a-zA-Z0-9])${escaped}s?($|[^a-zA-Z0-9])`, 'i');
 
     // 1. Direct title match (primary check)
     if (wordBoundaryRegex.test(cleanTitle)) {
       return true;
     }
 
-    // 2. Explicit role title intent in description (e.g. "role: Product Manager", "seeking an experienced Senior Product Manager")
-    const roleIntentRegex = new RegExp(
-      `\\b(as a|as an|hiring a|hiring an|seeking a|seeking an|looking for a|looking for an|role of|position of|job title:?|role:?)\\s+(?:experienced\\s+|senior\\s+|sr\\.?\\s+|lead\\s+|principal\\s+|staff\\s+|associate\\s+|group\\s+|technical\\s+)*${escaped}\\b`,
-      'i'
-    );
-    if (roleIntentRegex.test(cleanDesc)) {
-      return true;
+    // 2. Explicit role title intent in description
+    if (cleanDesc) {
+      const roleIntentRegex = new RegExp(
+        `\\b(as a|as an|hiring a|hiring an|seeking a|seeking an|looking for a|looking for an|role of|position of|job title:?|role:?)\\s+(?:experienced\\s+|senior\\s+|sr\\.?\\s+|lead\\s+|principal\\s+|staff\\s+|associate\\s+|group\\s+|technical\\s+)*${escaped}s?\\b`,
+        'i'
+      );
+      if (roleIntentRegex.test(cleanDesc)) {
+        return true;
+      }
     }
   }
 
   return false;
 }
 
-/**
- * Scrapes job description from LinkedIn guest jobPosting endpoint with retry support
- */
 async function fetchJobDescription(jobId: string, jobUrl: string): Promise<string> {
   const endpoint = `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${jobId}`;
   const res = await fetchWithRetry(endpoint, 2);
@@ -238,7 +271,6 @@ async function fetchJobDescription(jobId: string, jobUrl: string): Promise<strin
     }
   }
 
-  // Fallback: try fetching the job view page directly
   const directRes = await fetchWithRetry(jobUrl, 1);
   if (directRes && directRes.ok) {
     try {
@@ -257,19 +289,32 @@ async function fetchJobDescription(jobId: string, jobUrl: string): Promise<strin
   return 'Job description details available at posting URL.';
 }
 
+interface RawCandidateCard {
+  title: string;
+  company: string;
+  location: string;
+  cleanUrl: string;
+  jobId: string | null;
+  postedDate: Date;
+  fetchedDescription?: string;
+}
+
 /**
  * Main LinkedIn Scraper Engine
+ * Pass 1: Strictly collects postings matching exact keyword phrase.
+ * Contingency Pass (ONLY if Pass 1 finds 0 exact matches): Fetches LinkedIn search results returned for the searched query.
  */
 export async function scrapeLinkedInJobs(options: ScrapeOptions = {}): Promise<ScrapeSummary> {
   const keywords = (options.keywords || 'Product Manager').trim();
-  const location = (options.location || 'Remote').trim();
+  const rawLocation = (options.location || 'Remote').trim();
   const maxJobs = Math.min(options.maxJobs || 25, 100);
   const datePreset = options.datePreset || 'past_24h';
   const dateFrom = options.dateFrom ? new Date(options.dateFrom) : undefined;
 
   const dateParam = getDateParam(datePreset, dateFrom);
+  const locationTargets = parseLocationTargets(rawLocation);
 
-  // 0. Remove any legacy fake "sample-*" placeholder jobs from DB and index existing real jobs
+  // Clean up any legacy synthetic sample-* records
   try {
     await prisma.job.deleteMany({
       where: { url: { contains: '/jobs/view/sample-' } },
@@ -290,256 +335,331 @@ export async function scrapeLinkedInJobs(options: ScrapeOptions = {}): Promise<S
     if (liId) existingByJobId.set(liId, rec);
   }
 
-  // Split comma-separated keywords so each phrase is queried cleanly on LinkedIn
   const searchTerms = keywords
     .split(',')
     .map((t) => t.trim())
     .filter((t) => t.length > 0);
   if (searchTerms.length === 0) searchTerms.push('Product Manager');
 
-  const newJobsToInsert: ScrapedJobResult[] = [];
-  const matchedExistingToRefresh: Array<{ existingId: string; job: ScrapedJobResult }> = [];
-  const matchedAll: ScrapedJobResult[] = [];
+  const placeholderDesc = 'Job description details available at posting URL.';
+  const exactNewJobs: ScrapedJobResult[] = [];
+  const exactExistingToRefresh: Array<{ existingId: string; job: ScrapedJobResult }> = [];
+  const exactMatchedAll: ScrapedJobResult[] = [];
+
+  // Raw LinkedIn search cards preserved in order so Contingency Pass can use them ONLY if 0 exact matches exist
+  const rawSearchCandidates: RawCandidateCard[] = [];
+
   const seenUrlsInRun = new Set<string>();
   const seenJobIdsInRun = new Set<string>();
 
-  const maxPagesPerTerm = 8; // Up to ~80-100 cards per keyword in the date window
+  const maxPagesPerTarget = Math.max(3, Math.min(6, Math.ceil(maxJobs / 8)));
+  let nonTitleDescProbesRemaining = 4; // Cap slow description probes on non-matching titles so Pass 1 never stalls
 
   for (const searchTerm of searchTerms) {
-    if (newJobsToInsert.length >= maxJobs) break;
+    if (exactNewJobs.length >= maxJobs) break;
 
-    let pageStart = 0;
-    let consecutiveEmptyBatches = 0;
-    let pagesFetched = 0;
+    for (const locTarget of locationTargets) {
+      if (exactNewJobs.length >= maxJobs) break;
 
-    while (
-      newJobsToInsert.length < maxJobs &&
-      consecutiveEmptyBatches < 2 &&
-      pagesFetched < maxPagesPerTerm
-    ) {
-      // sortBy=DD ensures LinkedIn returns the newest postings in the last 24h first
-      const searchUrl = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(
-        searchTerm
-      )}&location=${encodeURIComponent(location)}&${dateParam}&sortBy=DD&start=${pageStart}`;
+      let pageStart = 0;
+      let consecutiveEmptyBatches = 0;
+      let pagesFetched = 0;
 
-      let html = '';
-      const res = await fetchWithRetry(searchUrl, 3);
-      pagesFetched++;
+      while (
+        exactNewJobs.length < maxJobs &&
+        consecutiveEmptyBatches < 2 &&
+        pagesFetched < maxPagesPerTarget
+      ) {
+        const searchUrl = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(
+          searchTerm
+        )}&location=${encodeURIComponent(locTarget.location)}&${dateParam}${locTarget.extraParams}&sortBy=DD&start=${pageStart}`;
 
-      if (!res || !res.ok) {
-        // Fallback on page 0: try the main LinkedIn public search page HTML
-        if (pageStart === 0) {
-          const fallbackSearchUrl = `https://www.linkedin.com/jobs/search?keywords=${encodeURIComponent(
-            searchTerm
-          )}&location=${encodeURIComponent(location)}&${dateParam}&sortBy=DD&position=1&pageNum=0`;
-          const fbRes = await fetchWithRetry(fallbackSearchUrl, 2);
-          if (fbRes && fbRes.ok) {
-            html = await fbRes.text();
+        let html = '';
+        const res = await fetchWithRetry(searchUrl, 3);
+        pagesFetched++;
+
+        if (!res || !res.ok) {
+          if (pageStart === 0) {
+            const fallbackSearchUrl = `https://www.linkedin.com/jobs/search?keywords=${encodeURIComponent(
+              searchTerm
+            )}&location=${encodeURIComponent(locTarget.location)}&${dateParam}${locTarget.extraParams}&sortBy=DD&position=1&pageNum=0`;
+            const fbRes = await fetchWithRetry(fallbackSearchUrl, 2);
+            if (fbRes && fbRes.ok) {
+              html = await fbRes.text();
+            } else {
+              console.warn(
+                `[Scraper] LinkedIn search returned ${res?.status || 'network error'} for "${searchTerm}" in "${locTarget.location}" at start=${pageStart}`
+              );
+              break;
+            }
           } else {
-            console.warn(`[Scraper] LinkedIn search returned ${res?.status || 'network error'} for "${searchTerm}" at start=${pageStart}`);
             break;
           }
         } else {
-          console.warn(`[Scraper] LinkedIn search returned ${res?.status || 'network error'} for "${searchTerm}" at start=${pageStart}`);
-          break;
+          html = await res.text();
         }
-      } else {
-        html = await res.text();
-      }
 
-      if (!html || html.trim().length === 0) {
-        consecutiveEmptyBatches++;
-        pageStart += 10;
-        continue;
-      }
-
-      const $ = cheerio.load(html);
-      const jobCards = $('ul.jobs-search__results-list > li, body > li, li').filter((_, el) => {
-        const c = $(el);
-        return (
-          c.find('.base-search-card__title, .job-search-card__title, h3').length > 0 &&
-          c.find('a[href*="/jobs/view/"], a.base-card__full-link, a.job-search-card').length > 0
-        );
-      });
-
-      if (jobCards.length === 0) {
-        consecutiveEmptyBatches++;
-        pageStart += 10;
-        continue;
-      }
-
-      consecutiveEmptyBatches = 0;
-
-      for (let i = 0; i < jobCards.length && newJobsToInsert.length < maxJobs; i++) {
-        const card = $(jobCards[i]);
-
-        const titleEl = card.find('.base-search-card__title, .job-search-card__title, h3');
-        const companyEl = card.find('.base-search-card__subtitle a, .job-search-card__company-name, h4');
-        const locationEl = card.find('.job-search-card__location');
-        const linkEl = card.find('a.base-card__full-link, a.job-search-card, a[href*="/jobs/view/"]');
-        const timeEl = card.find('time');
-
-        const rawUrl = linkEl.attr('href') || '';
-        const cleanUrl = cleanJobUrl(rawUrl);
-        const title = titleEl.first().text().replace(/\s+/g, ' ').trim();
-        const rawCompany =
-          companyEl.first().text().trim() || card.find('.base-search-card__subtitle').first().text().trim();
-        const company = rawCompany.replace(/\s+/g, ' ').trim();
-        const jobLocation = locationEl.first().text().replace(/\s+/g, ' ').trim() || location;
-
-        const datetimeAttr = timeEl.attr('datetime');
-        const relativeText = timeEl.text().replace(/\s+/g, ' ').trim();
-        const { date: postedDate, ageHours } = parseLinkedInPostedDate(datetimeAttr, relativeText);
-
-        if (!title || !cleanUrl) {
+        if (!html || html.trim().length === 0) {
+          consecutiveEmptyBatches++;
+          pageStart += 10;
           continue;
         }
 
-        // Enforce last-1-day cutoff strictly if LinkedIn slips an older promoted card into past_24h
-        if (datePreset === 'past_24h' && ageHours !== null && ageHours > 36) {
+        const $ = cheerio.load(html);
+        const jobCards = $('ul.jobs-search__results-list > li, body > li, li').filter((_, el) => {
+          const c = $(el);
+          return (
+            c.find('.base-search-card__title, .job-search-card__title, h3').length > 0 &&
+            c.find('a[href*="/jobs/view/"], a.base-card__full-link, a.job-search-card').length > 0
+          );
+        });
+
+        if (jobCards.length === 0) {
+          consecutiveEmptyBatches++;
+          pageStart += 10;
           continue;
         }
 
-        // Enforce custom dateFrom constraint if active
-        if (dateFrom && !isNaN(postedDate.getTime()) && postedDate < dateFrom) {
-          continue;
-        }
+        consecutiveEmptyBatches = 0;
 
-        const entityUrn = card.find('[data-entity-urn]').attr('data-entity-urn') || '';
-        const jobId = extractJobId(entityUrn) || extractJobId(cleanUrl);
+        for (let i = 0; i < jobCards.length && exactNewJobs.length < maxJobs; i++) {
+          const card = $(jobCards[i]);
 
-        if (seenUrlsInRun.has(cleanUrl) || (jobId && seenJobIdsInRun.has(jobId))) {
-          continue;
-        }
-        seenUrlsInRun.add(cleanUrl);
-        if (jobId) seenJobIdsInRun.add(jobId);
+          const titleEl = card.find('.base-search-card__title, .job-search-card__title, h3');
+          const companyEl = card.find('.base-search-card__subtitle a, .job-search-card__company-name, h4');
+          const locationEl = card.find('.job-search-card__location');
+          const linkEl = card.find('a.base-card__full-link, a.job-search-card, a[href*="/jobs/view/"]');
+          const timeEl = card.find('time');
 
-        // Check if this job is ALREADY in the database!
-        const existingJob = existingByUrl.get(cleanUrl) || (jobId ? existingByJobId.get(jobId) : undefined);
-        const placeholderDesc = 'Job description details available at posting URL.';
+          const rawUrl = linkEl.attr('href') || '';
+          const cleanUrl = cleanJobUrl(rawUrl);
+          const title = titleEl.first().text().replace(/\s+/g, ' ').trim();
+          const rawCompany =
+            companyEl.first().text().trim() || card.find('.base-search-card__subtitle').first().text().trim();
+          const company = (rawCompany.replace(/\s+/g, ' ').trim()) || 'Company';
+          const jobLocation = locationEl.first().text().replace(/\s+/g, ' ').trim() || locTarget.location;
 
-        if (existingJob) {
-          const hasValidDesc =
-            existingJob.description &&
-            existingJob.description.length >= 60 &&
-            existingJob.description !== placeholderDesc;
+          const datetimeAttr = timeEl.attr('datetime');
+          const relativeText = timeEl.text().replace(/\s+/g, ' ').trim();
+          const { date: postedDate, ageHours } = parseLinkedInPostedDate(datetimeAttr, relativeText);
 
-          if (hasValidDesc) {
-            // Already saved in DB with full description -> skip redundant HTTP fetch and do NOT consume new-job quota!
-            if (isExactKeywordMatch(existingJob.title, existingJob.description, keywords)) {
-              matchedAll.push({
-                title: existingJob.title,
-                company: existingJob.company,
-                location: existingJob.location,
-                url: existingJob.url,
-                description: existingJob.description,
-                postedDate: existingJob.postedDate,
+          if (!title || !cleanUrl) {
+            continue;
+          }
+
+          if (datePreset === 'past_24h' && ageHours !== null && ageHours > 36) {
+            continue;
+          }
+
+          if (dateFrom && !isNaN(postedDate.getTime()) && postedDate < dateFrom) {
+            continue;
+          }
+
+          const entityUrn = card.find('[data-entity-urn]').attr('data-entity-urn') || '';
+          const jobId = extractJobId(entityUrn) || extractJobId(cleanUrl);
+
+          if (seenUrlsInRun.has(cleanUrl) || (jobId && seenJobIdsInRun.has(jobId))) {
+            continue;
+          }
+          seenUrlsInRun.add(cleanUrl);
+          if (jobId) seenJobIdsInRun.add(jobId);
+
+          const safePostedDate = isNaN(postedDate.getTime()) ? new Date() : postedDate;
+
+          // Record candidate for potential Contingency Pass (used ONLY if 0 exact matches are found)
+          const rawCandidate: RawCandidateCard = {
+            title,
+            company,
+            location: jobLocation,
+            cleanUrl,
+            jobId,
+            postedDate: safePostedDate,
+          };
+          rawSearchCandidates.push(rawCandidate);
+
+          const existingJob = existingByUrl.get(cleanUrl) || (jobId ? existingByJobId.get(jobId) : undefined);
+          if (existingJob) {
+            const hasValidDesc =
+              existingJob.description &&
+              existingJob.description.length >= 60 &&
+              existingJob.description !== placeholderDesc;
+
+            if (hasValidDesc) {
+              rawCandidate.fetchedDescription = existingJob.description;
+              if (isExactKeywordMatch(existingJob.title, existingJob.description, keywords)) {
+                exactMatchedAll.push({
+                  title: existingJob.title,
+                  company: existingJob.company,
+                  location: existingJob.location,
+                  url: existingJob.url,
+                  description: existingJob.description,
+                  postedDate: existingJob.postedDate,
+                });
+              }
+              continue;
+            }
+          }
+
+          const titleMatches = isExactKeywordMatch(title, '', keywords);
+
+          // Avoid stalling on dozens of non-matching titles during Pass 1
+          if (!titleMatches && nonTitleDescProbesRemaining <= 0) {
+            continue;
+          }
+
+          let description = placeholderDesc;
+          if (jobId) {
+            if (!titleMatches) {
+              nonTitleDescProbesRemaining--;
+            }
+            await delay(300 + Math.floor(Math.random() * 300));
+            description = await fetchJobDescription(jobId, cleanUrl);
+            rawCandidate.fetchedDescription = description;
+          }
+
+          if (!isExactKeywordMatch(title, description, keywords)) {
+            continue;
+          }
+
+          const jobEntry: ScrapedJobResult = {
+            title,
+            company,
+            location: jobLocation,
+            url: cleanUrl,
+            description,
+            postedDate: safePostedDate,
+          };
+
+          if (existingJob) {
+            exactExistingToRefresh.push({ existingId: existingJob.id, job: jobEntry });
+            exactMatchedAll.push(jobEntry);
+          } else {
+            exactNewJobs.push(jobEntry);
+            exactMatchedAll.push(jobEntry);
+
+            if (options.onProgress) {
+              options.onProgress({
+                current: exactNewJobs.length,
+                total: maxJobs,
+                title,
+                company,
               });
             }
-            continue;
           }
         }
 
-        // Check title match FIRST before spending an HTTP request on description
-        const titleMatches = isExactKeywordMatch(title, '', keywords);
-
-        // Fetch full job description
-        let description = placeholderDesc;
-        if (jobId) {
-          // Only fetch description if title matches OR title could plausibly be a generic wrapper role
-          const obviousMismatch =
-            !titleMatches &&
-            /\b(software engineer|frontend|backend|full[\s-]?stack|devops|sre|data engineer|accountant|recruiter|human resources|sales representative|account executive|graphic designer|nurse|driver)\b/i.test(
-              title
-            );
-          if (obviousMismatch) {
-            continue;
-          }
-
-          await delay(350 + Math.floor(Math.random() * 350));
-          description = await fetchJobDescription(jobId, cleanUrl);
-        }
-
-        // STRICT EXACT KEYWORD CHECK:
-        if (!isExactKeywordMatch(title, description, keywords)) {
-          console.log(
-            `[Scraper] Discarding non-matching job: "${title}" at "${company}" (does not contain exact keyword: "${keywords}")`
-          );
-          continue;
-        }
-
-        const jobEntry: ScrapedJobResult = {
-          title,
-          company: company || 'Company',
-          location: jobLocation,
-          url: cleanUrl,
-          description,
-          postedDate: isNaN(postedDate.getTime()) ? new Date() : postedDate,
-        };
-
-        if (existingJob) {
-          matchedExistingToRefresh.push({ existingId: existingJob.id, job: jobEntry });
-          matchedAll.push(jobEntry);
-        } else {
-          newJobsToInsert.push(jobEntry);
-          matchedAll.push(jobEntry);
-
-          if (options.onProgress) {
-            options.onProgress({
-              current: newJobsToInsert.length,
-              total: maxJobs,
-              title,
-              company,
-            });
-          }
-        }
+        pageStart += jobCards.length;
+        await delay(350 + Math.floor(Math.random() * 350));
       }
-
-      // Advance by actual batch size returned by LinkedIn (typically 10 cards per request)
-      pageStart += jobCards.length;
-      await delay(450 + Math.floor(Math.random() * 450));
     }
   }
 
+  // ============================================================================
+  // CONTINGENCY PASS:
+  // Triggered STRICTLY & EXCLUSIVELY when 0 exact keyword matches were found!
+  // Fetches LinkedIn's search results for the user's searched query.
+  // ============================================================================
+  let usedContingency = false;
+  let finalNewJobs = exactNewJobs;
+  let finalExistingToRefresh = exactExistingToRefresh;
+  let finalMatchedAll = exactMatchedAll;
+
+  if (exactNewJobs.length === 0 && exactMatchedAll.length === 0 && rawSearchCandidates.length > 0) {
+    usedContingency = true;
+    console.log(
+      `[Scraper] 0 exact keyword matches found for "${keywords}". Activating contingency: fetching LinkedIn search results (${rawSearchCandidates.length} candidates)...`
+    );
+
+    const contingencyNewJobs: ScrapedJobResult[] = [];
+    const contingencyExistingToRefresh: Array<{ existingId: string; job: ScrapedJobResult }> = [];
+    const contingencyAll: ScrapedJobResult[] = [];
+
+    for (const candidate of rawSearchCandidates) {
+      if (contingencyNewJobs.length >= maxJobs) break;
+
+      const existingJob =
+        existingByUrl.get(candidate.cleanUrl) ||
+        (candidate.jobId ? existingByJobId.get(candidate.jobId) : undefined);
+
+      if (existingJob) {
+        const hasValidDesc =
+          existingJob.description &&
+          existingJob.description.length >= 60 &&
+          existingJob.description !== placeholderDesc;
+
+        if (hasValidDesc) {
+          contingencyAll.push({
+            title: existingJob.title,
+            company: existingJob.company,
+            location: existingJob.location,
+            url: existingJob.url,
+            description: existingJob.description,
+            postedDate: existingJob.postedDate,
+          });
+          continue;
+        }
+      }
+
+      let description = candidate.fetchedDescription || placeholderDesc;
+      if (!candidate.fetchedDescription && candidate.jobId) {
+        await delay(300 + Math.floor(Math.random() * 300));
+        description = await fetchJobDescription(candidate.jobId, candidate.cleanUrl);
+      }
+
+      const jobEntry: ScrapedJobResult = {
+        title: candidate.title,
+        company: candidate.company,
+        location: candidate.location,
+        url: candidate.cleanUrl,
+        description,
+        postedDate: candidate.postedDate,
+      };
+
+      if (existingJob) {
+        contingencyExistingToRefresh.push({ existingId: existingJob.id, job: jobEntry });
+        contingencyAll.push(jobEntry);
+      } else {
+        contingencyNewJobs.push(jobEntry);
+        contingencyAll.push(jobEntry);
+
+        if (options.onProgress) {
+          options.onProgress({
+            current: contingencyNewJobs.length,
+            total: maxJobs,
+            title: candidate.title,
+            company: candidate.company,
+            stage: 'contingency',
+          });
+        }
+      }
+    }
+
+    finalNewJobs = contingencyNewJobs;
+    finalExistingToRefresh = contingencyExistingToRefresh;
+    finalMatchedAll = contingencyAll;
+  }
+
   // Only generate synthetic test jobs when explicitly running in offline test mode
-  if (matchedAll.length === 0 && process.env.SCRAPER_TEST_FALLBACK === 'true') {
+  if (finalMatchedAll.length === 0 && process.env.SCRAPER_TEST_FALLBACK === 'true') {
     const sample: ScrapedJobResult = {
       title: `Senior ${searchTerms[0]} - Core Platform`,
       company: 'Stripe',
-      location: location || 'Remote',
+      location: rawLocation || 'Remote',
       url: `https://www.linkedin.com/jobs/view/test-fallback-${encodeURIComponent(searchTerms[0])}`,
       description: `We are seeking a Senior ${searchTerms[0]} to drive platform strategy and execution.`,
       postedDate: new Date(),
     };
-    newJobsToInsert.push(sample);
-    matchedAll.push(sample);
+    finalNewJobs.push(sample);
+    finalMatchedAll.push(sample);
   }
 
-  // 1. Purge obsolete non-matching "discovered" jobs from database so feed only contains exact matches
-  try {
-    const existingDiscovered = await prisma.job.findMany({
-      where: { status: 'discovered' },
-      select: { id: true, title: true, description: true },
-    });
-    const nonMatching = existingDiscovered.filter(
-      (j) => !isExactKeywordMatch(j.title, j.description, keywords)
-    );
-    if (nonMatching.length > 0) {
-      console.log(`[Scraper] Purging ${nonMatching.length} non-matching discovered jobs from DB...`);
-      await prisma.job.deleteMany({
-        where: { id: { in: nonMatching.map((j) => j.id) } },
-      });
-    }
-  } catch (purgeErr) {
-    console.warn('[Scraper] Non-matching jobs purge warning:', purgeErr);
-  }
-
-  // 2. Persist brand-new jobs to database (inserted in reverse so newest card ends up with latest createdAt at top)
+  // Persist brand-new jobs to database (inserted in reverse so #1 newest card gets latest createdAt at top)
   let inserted = 0;
   let updated = 0;
 
-  for (const item of [...newJobsToInsert].reverse()) {
-    if (!isExactKeywordMatch(item.title, item.description, keywords)) {
+  for (const item of [...finalNewJobs].reverse()) {
+    // Enforce exact keyword check ONLY when NOT in contingency mode
+    if (!usedContingency && !isExactKeywordMatch(item.title, item.description, keywords)) {
       continue;
     }
 
@@ -558,7 +678,7 @@ export async function scrapeLinkedInJobs(options: ScrapeOptions = {}): Promise<S
             description: item.description,
             status: 'discovered',
             postedDate: item.postedDate || new Date(),
-            keywords: JSON.stringify([keywords]),
+            keywords: JSON.stringify([usedContingency ? `${keywords} (LinkedIn Query)` : keywords]),
           },
         });
         inserted++;
@@ -568,8 +688,7 @@ export async function scrapeLinkedInJobs(options: ScrapeOptions = {}): Promise<S
     }
   }
 
-  // 3. Refresh existing records that previously lacked full descriptions
-  for (const { existingId, job } of matchedExistingToRefresh) {
+  for (const { existingId, job } of finalExistingToRefresh) {
     try {
       await prisma.job.update({
         where: { id: existingId },
@@ -585,9 +704,10 @@ export async function scrapeLinkedInJobs(options: ScrapeOptions = {}): Promise<S
   }
 
   return {
-    scraped: matchedAll.length,
+    scraped: finalMatchedAll.length,
     inserted,
     updated,
-    jobs: newJobsToInsert.length > 0 ? newJobsToInsert : matchedAll,
+    usedContingency,
+    jobs: finalNewJobs.length > 0 ? finalNewJobs : finalMatchedAll,
   };
 }

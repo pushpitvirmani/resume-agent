@@ -217,11 +217,19 @@ export const api = {
   },
 
   // AI Tailoring
-  async tailorResume(jobId: string, masterResumeId?: string, model?: string): Promise<{ ok: boolean; tailoredResume: import('../types').TailoredResumeItem }> {
+  async tailorResume(
+    jobId?: string | null,
+    masterResumeId?: string,
+    model?: string
+  ): Promise<{
+    ok: boolean;
+    tailoredResume: import('../types').TailoredResumeItem;
+    lineReview?: import('../types').TailorLineReviewOutput;
+  }> {
     const res = await fetch('/api/tailor', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jobId, masterResumeId, model })
+      body: JSON.stringify({ jobId: jobId || 'general', masterResumeId, model })
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -384,5 +392,119 @@ export const api = {
     a.click();
     window.URL.revokeObjectURL(url);
     document.body.removeChild(a);
+  },
+
+  // Resume Analyst & Work-Ex Coach Widget
+  async getCoachState(profileId?: string): Promise<{
+    ok: boolean;
+    messages: import('../types').CoachChatMessageItem[];
+    memories: import('../types').CoachMemoryItem[];
+    memoryCount: number;
+    modelLabel: string;
+  }> {
+    const pid = profileId || 'default';
+    const res = await fetch(`/api/coach/state?profileId=${encodeURIComponent(pid)}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error('Failed to load AI Resume Coach state');
+    return res.json();
+  },
+
+  async interactWithCoach(payload: {
+    profileId: string;
+    jobId?: string;
+    mode: 'analyze' | 'suggest' | 'answer' | 'chat';
+    userMessage?: string;
+    answers?: Array<{ question: string; answer: string; roleContext?: string }>;
+    currentResume: {
+      name?: string;
+      email?: string;
+      phone?: string;
+      location?: string;
+      linkedinUrl?: string;
+      portfolioUrl?: string;
+      templateId?: string;
+      summary?: string;
+      experience: Array<{
+        company: string;
+        role: string;
+        location?: string;
+        startDate?: string;
+        endDate?: string;
+        bullets: string[];
+      }>;
+      skills?: any[];
+      education?: any[];
+      projects?: any[];
+      certifications?: any[];
+    };
+    targetJob?: { title: string; company: string; description?: string } | null;
+  }): Promise<{
+    ok: boolean;
+    assistantMessage: import('../types').CoachChatMessageItem;
+    memories: import('../types').CoachMemoryItem[];
+    memoryCount: number;
+    engineUsed: string;
+    modelLabel: string;
+  }> {
+    const res = await fetch('/api/coach/interact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'AI Resume Coach failed to respond');
+    }
+    return res.json();
+  },
+
+  async deleteCoachMemory(id: string): Promise<void> {
+    const res = await fetch(`/api/coach/memory/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error('Failed to delete saved coach memory');
+  },
+
+  async clearCoachMessages(profileId?: string): Promise<void> {
+    const pid = profileId || 'default';
+    const res = await fetch(`/api/coach/messages?profileId=${encodeURIComponent(pid)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error('Failed to clear coach messages');
+  },
+
+  async getCoachPrompt(): Promise<{ ok: boolean; systemPrompt: string; updatedAt: string }> {
+    const res = await fetch('/api/coach/prompt', { cache: 'no-store' });
+    if (!res.ok) throw new Error('Failed to load stored AI Coach prompt');
+    return res.json();
+  },
+
+  async updateCoachPrompt(
+    systemPrompt: string
+  ): Promise<{ ok: boolean; systemPrompt: string; updatedAt: string }> {
+    const res = await fetch('/api/coach/prompt', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ systemPrompt }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to save AI Coach prompt');
+    }
+    return res.json();
+  },
+
+  async resetCoachPrompt(): Promise<{ ok: boolean; systemPrompt: string; updatedAt: string }> {
+    const res = await fetch('/api/coach/prompt', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resetToDefault: true }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to reset AI Coach prompt');
+    }
+    return res.json();
   }
 };

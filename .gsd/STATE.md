@@ -6,14 +6,14 @@ updated: 2026-11-14T21:30:30+05:30
 
 ## Current Position
 
-**Milestone:** v1.2 — Phase 6 Floating AI Resume Analyst Chat Widget  
+**Milestone:** v1.2 — Phase 6 Floating AI Resume Analyst Chat Widget — COMPLETE  
 **Phase:** 6 (Floating AI Resume Analyst & Work-Experience Coach Chat Widget)  
-**Status:** not-started (Phase 6 added via /add-phase)  
-**Plan:** Run /plan 6 to decompose Phase 6 into executable wave plans.  
+**Status:** complete  
+**Plan:** Implemented `coachService.ts`, `/api/coach/*`, animated `<ResumeCoachWidget />`, and live `TailorStudio.tsx` Work-Experience sync; verified builds and end-to-end tests.  
 
 ## Last Action
 
-Added Phase 6 (`Floating AI Resume Analyst & Work-Experience Coach Chat Widget`) to `.gsd/ROADMAP.md` via `/add-phase` targeting a Claude Opus 5.5 (Medium)-powered animated floating chat widget in Tailor & Review Studio (resume analysis + clarifying Q&A, persistent Q&A memory in SQLite, work-experience-only bullet & extra-point suggestions, and smooth micro-animations). Previously implemented features (still active):
+Completed Phase 6 (`Floating AI Resume Analyst & Work-Experience Coach Chat Widget`) in `TailorStudio.tsx` (`ResumeCoachWidget.tsx`, `coachService.ts`, `routes/coach.ts`) with persistent SQLite Q&A memory, Claude Opus 5.5 (Medium) engine (with Gemini hybrid fallback when Anthropic credentials return 401/unconfigured), strict Work-Experience-only bullet replacement/additions, and CSS micro-animations. Previously implemented features (still active):
 1. **Side-by-Side Tailor & Review Studio:**
    - Left Panel: Clean, interactive Resume Preview with direct in-place editing for summary and accomplishment bullets.
    - Right Panel: AI Recommended Changes aligned side-by-side with bold impact hooks (`**Hook:**`) and diff insights.

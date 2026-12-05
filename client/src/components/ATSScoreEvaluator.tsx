@@ -5,16 +5,18 @@ import {
   Info,
   ShieldCheck
 } from 'lucide-react';
-import { RenderableResume, TemplateStyleOptions } from '../types';
+import { RenderableResume, TemplateId, TemplateStyleOptions } from '../types';
+import { ENHANCV_FONT_PAIRINGS, isEnhancvTemplateId, isTwoColumnEnhancvTemplate } from './templates/enhancv/enhancvConfig';
 
 interface ATSScoreEvaluatorProps {
   resume: RenderableResume;
   options: TemplateStyleOptions;
+  templateId?: TemplateId;
 }
 
-export const ATSScoreEvaluator: React.FC<ATSScoreEvaluatorProps> = ({ resume, options }) => {
-  // 1. Single Column Check (Always true in our architecture)
-  const isSingleColumn = true;
+export const ATSScoreEvaluator: React.FC<ATSScoreEvaluatorProps> = ({ resume, options, templateId }) => {
+  const isTwoColumn = isTwoColumnEnhancvTemplate(templateId);
+  const isSingleColumn = !isTwoColumn;
 
   // 2. Standard Headings Check
   const hasSummary = Boolean(resume.summary && resume.summary.length > 20);
@@ -39,8 +41,12 @@ export const ATSScoreEvaluator: React.FC<ATSScoreEvaluatorProps> = ({ resume, op
   const contactPass = contactScore >= 3;
 
   // 5. ATS-Safe Typography Check
-  const safeFonts = ['Inter', 'Arial', 'Calibri', 'Georgia', 'Garamond', 'Plus Jakarta Sans'];
-  const fontPass = safeFonts.includes(options.fontFamily);
+  const isEnhancv = isEnhancvTemplateId(templateId);
+  const safeFonts = ['Inter', 'Arial', 'Calibri', 'Georgia', 'Garamond', 'Plus Jakarta Sans', 'Roboto'];
+  const enhancvFontLabel = isEnhancv && options.enhancv?.fontHeading
+    ? (ENHANCV_FONT_PAIRINGS.find((f) => f.id === options.enhancv?.fontHeading)?.label || options.enhancv.fontHeading)
+    : options.fontFamily;
+  const fontPass = isEnhancv ? true : safeFonts.includes(options.fontFamily);
 
   // 6. Bold Impact Hook Check (Harshit Format)
   const boldHookBullets = allBullets.filter((b) => /^\*\*[^*]+\*\*/.test(b.trim()));
@@ -60,9 +66,11 @@ export const ATSScoreEvaluator: React.FC<ATSScoreEvaluatorProps> = ({ resume, op
 
   const checks = [
     {
-      title: '100% Single-Column Layout',
-      status: isSingleColumn ? 'pass' : 'fail',
-      desc: 'Linear document structure passes Workday, Taleo & Greenhouse parsers.',
+      title: isSingleColumn ? '100% Single-Column Layout' : '2-Column Structured Layout',
+      status: isSingleColumn ? 'pass' : 'info',
+      desc: isSingleColumn
+        ? 'Linear document structure passes Workday, Taleo & Greenhouse parsers.'
+        : 'Two-column Enhancv layout optimized for human readability & modern ATS.',
     },
     {
       title: 'Standard Section Headings',
@@ -85,7 +93,7 @@ export const ATSScoreEvaluator: React.FC<ATSScoreEvaluatorProps> = ({ resume, op
       desc: `${contactScore}/4 channels verified (Email, Phone, Location, LinkedIn).`,
     },
     {
-      title: `ATS Typeface (${options.fontFamily})`,
+      title: `ATS Typeface (${enhancvFontLabel})`,
       status: fontPass ? 'pass' : 'warn',
       desc: 'Standard typography with UTF-8 character encoding.',
     },

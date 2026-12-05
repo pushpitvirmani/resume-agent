@@ -157,6 +157,7 @@ export const App: React.FC = () => {
               onNextStep={() => navigateToStep('tailor')}
               onBackStep={() => navigateToStep('jobs')}
               selectedJobLabel={selectedJob ? `${selectedJob.company} — ${selectedJob.title}` : null}
+              selectedJob={selectedJob}
             />
           )}
 

@@ -1,5 +1,12 @@
 import React from 'react';
-import { RenderableResume, TemplateId, TemplateStyleOptions, TemplateMetadata } from '../../types';
+import {
+  EnhancvTemplateId,
+  RenderableResume,
+  TemplateId,
+  TemplateMetadata,
+  TemplateStyleOptions,
+} from '../../types';
+import { isEnhancvTemplateId } from './enhancv/enhancvConfig';
 import { HarshitTemplate } from './HarshitTemplate';
 import { MinimalistTemplate } from './MinimalistTemplate';
 import { ExecutiveTemplate } from './ExecutiveTemplate';
@@ -10,6 +17,12 @@ import { GrowthTemplate } from './GrowthTemplate';
 import { EnterpriseTemplate } from './EnterpriseTemplate';
 import { CompactOnePageTemplate } from './CompactOnePageTemplate';
 import { NordicTemplate } from './NordicTemplate';
+
+const LazyEnhancvTemplateRenderer = React.lazy(() =>
+  import('./enhancv/EnhancvTemplates').then((m) => ({
+    default: m.EnhancvTemplateRenderer,
+  }))
+);
 
 export const TEMPLATES_CATALOG: TemplateMetadata[] = [
   {
@@ -101,6 +114,24 @@ export interface ResumeDocumentProps {
 }
 
 export const ResumeDocument: React.FC<ResumeDocumentProps> = ({ templateId, resume, options }) => {
+  if (isEnhancvTemplateId(templateId)) {
+    return (
+      <React.Suspense
+        fallback={
+          <div className="w-full min-h-[1056px] flex items-center justify-center text-xs font-mono text-[#64748b]">
+            Loading Enhancv template pack...
+          </div>
+        }
+      >
+        <LazyEnhancvTemplateRenderer
+          templateId={templateId as EnhancvTemplateId}
+          resume={resume}
+          options={options}
+        />
+      </React.Suspense>
+    );
+  }
+
   switch (templateId) {
     case 'minimalist':
       return <MinimalistTemplate resume={resume} options={options} />;

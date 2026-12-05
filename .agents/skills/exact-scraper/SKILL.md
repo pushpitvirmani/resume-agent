@@ -14,7 +14,8 @@ Ensure that job scraping operations **strictly and exclusively** fetch postings 
    - Every candidate posting MUST match the target keyword(s) with word boundary validation (`\b<keyword>\b`).
    - Title matches take top priority (`title.includes(keyword)`).
    - If the title does not contain the keyword phrase, the job description must explicitly state the hiring/role intent (e.g., `"seeking a <keyword>"`, `"role: <keyword>"`).
-   - Loose matches (e.g. "Software Engineer" or "Business Developer" when targeting "Product Manager") MUST be discarded immediately before database persistence.
+   - Loose matches (e.g. "Software Engineer" or "Business Developer" when targeting "Product Manager") MUST be discarded immediately before database persistence whenever exact matches exist.
+   - **Zero-Result Query Contingency:** ONLY when **zero** exact-keyword-matched postings (`0` new and `0` existing matches) are found for the searched query, fall back to ingesting the LinkedIn search results returned directly for the user's searched query so niche role queries never yield an empty feed. Never activate this contingency if at least one exact keyword match was found.
 
 2. **Single-Point Manual Triggering:**
    - Scraping occurs **ONLY** when the user explicitly clicks the **"Scrape Now"** or **"Scrape LinkedIn"** CTA button.

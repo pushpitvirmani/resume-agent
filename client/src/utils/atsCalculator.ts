@@ -52,20 +52,36 @@ export function calculateDynamicAtsScore(
     }
   }
 
-  // 2. Extract full text from resume content
+  // 2. Extract full text from resume content (respecting removedLineIds)
+  const removedSet = new Set<string>(
+    Array.isArray(content.removedLineIds) ? content.removedLineIds : []
+  );
   const allBullets: string[] = [];
-  (content.experience || []).forEach((exp) => {
-    (exp.bullets || []).forEach((b) => {
+  (content.experience || []).forEach((exp, expIdx) => {
+    (exp.bullets || []).forEach((b, bIdx) => {
+      const lineId = typeof b === 'object' && b?.id ? b.id : `exp_${expIdx}_b_${bIdx}`;
+      if (removedSet.has(lineId)) return;
+      const text = typeof b === 'string' ? b : b.tailored || b.original;
+      if (text) allBullets.push(text);
+    });
+  });
+
+  (content.projects || []).forEach((proj, projIdx) => {
+    (proj.bullets || []).forEach((b, bIdx) => {
+      const lineId = typeof b === 'object' && b?.id ? b.id : `proj_${projIdx}_b_${bIdx}`;
+      if (removedSet.has(lineId)) return;
       const text = typeof b === 'string' ? b : b.tailored || b.original;
       if (text) allBullets.push(text);
     });
   });
 
   const skillsText = (content.skills || [])
+    .filter((_, sIdx) => !removedSet.has(`skill_${sIdx}`))
     .map((s) => `${s.category} ${Array.isArray(s.skills) ? s.skills.join(' ') : ''}`)
     .join(' ');
 
-  const fullText = `${content.summary || ''} ${allBullets.join(' ')} ${skillsText}`.toLowerCase();
+  const summaryText = removedSet.has('summary') ? '' : (content.summary || '');
+  const fullText = `${summaryText} ${allBullets.join(' ')} ${skillsText}`.toLowerCase();
 
   // 3. Keyword Matching Score (Max 40)
   const matchedKeywords: string[] = [];
@@ -91,8 +107,17 @@ export function calculateDynamicAtsScore(
     if (metricRegex.test(bullet)) {
       metricCount++;
     }
-    const firstWord = bullet.trim().replace(/^\*\*[^*]+\*\*:\s*/, '').split(/\s+/)[0]?.toLowerCase();
-    if (firstWord && ACTION_POWER_VERBS.includes(firstWord)) {
+    const firstWord = bullet
+      .trim()
+      .replace(/^\*\*[^*]+\*\*:?\s*/, '')
+      .replace(/[^a-zA-Z\s].*$/, '')
+      .split(/\s+/)[0]
+      ?.toLowerCase();
+    if (
+      firstWord &&
+      (ACTION_POWER_VERBS.includes(firstWord) ||
+        ACTION_POWER_VERBS.some((v) => firstWord.startsWith(v.replace(/ed$/, ''))))
+    ) {
       powerVerbCount++;
     }
   });

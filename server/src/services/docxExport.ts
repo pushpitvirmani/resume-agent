@@ -9,6 +9,7 @@ import {
   TabStopPosition,
   convertInchesToTwip
 } from 'docx';
+import { generateEnhancvDocx } from './enhancvExportHelper.js';
 
 export interface ExportResumeData {
   name: string;
@@ -114,6 +115,10 @@ function createSectionHeader(
 export async function generateResumeDocx(data: ExportResumeData, styling?: any): Promise<Buffer> {
   const templateId = (styling?.templateId as string) || 'harshit';
   const options = styling?.options || {};
+
+  if (templateId.startsWith('enhancv_')) {
+    return generateEnhancvDocx(data, templateId, options, parseFormattedRuns);
+  }
 
   // Font mapping
   const fontFamilyChoice = options.fontFamily || (templateId === 'ivyleague' ? 'Garamond' : 'Inter');
