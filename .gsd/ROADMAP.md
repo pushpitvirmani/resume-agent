@@ -1,7 +1,7 @@
 # ROADMAP.md
 
-> **Current Phase**: 5 Complete  
-> **Milestone**: v1.0 (MVP) — COMPLETE
+> **Current Phase**: Phase 6 — Not Started  
+> **Milestone**: v1.2 — AI Resume Analyst Chat Widget
 
 ## Must-Haves (from SPEC)
 - [x] Headless scheduled LinkedIn scraper for Product Management roles
@@ -15,6 +15,7 @@
 - [x] Multi-profile isolation with Pushpit Virmani default baseline
 - [x] Word-level bolding and 1-page auto-fit diagnostics
 - [x] Guided 4-step application stepper journey (1. LinkedIn Jobs -> 2. Master Resume Profile -> 3. Tailor & Review -> 4. Resume Studio) with unbroken profile & resume state continuity
+- [ ] Animated floating Claude Opus 5.5 (Medium) chat widget in Tailor & Review Studio with resume analysis, persistent Q&A memory, and work-experience-only bullet suggestions
 
 ## Phases
 
@@ -42,3 +43,16 @@
 **Status**: ✅ Complete  
 **Objective**: Implement production-grade PDF and DOCX document generators matching ATS standards, and integrate the full end-to-end flow from job selection to downloaded files.  
 **Requirements**: REQ-09, REQ-10  
+
+---
+
+### Phase 6: Floating AI Resume Analyst & Work-Experience Coach Chat Widget
+**Status**: ⬜ Not Started  
+**Objective**: Add an animated floating chat widget icon and expandable drawer in Tailor & Review Studio powered by Claude Opus 5.5 (Medium) that: (1) offers a first-step action to read and analyze the current resume and ask targeted clarifying questions where needed; (2) persists all user Q&A responses in SQLite so the assistant continuously improves across sessions; (3) suggests refined resume bullets from existing points plus relevant extra points strictly scoped to Work Experience roles (`experience` only) with full awareness of the active resume and saved context; and (4) incorporates smooth UI micro-animations across the floating trigger, chat drawer, typing states, and suggestion cards.  
+**Depends on**: Phase 5  
+
+**Tasks**:
+- [ ] TBD (run `/plan 6` to create)
+
+**Verification**:
+- TBD
